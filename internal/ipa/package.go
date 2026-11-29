@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/festivities/raspberry/internal/descriptor"
+	"github.com/festivities/raspberry/internal/qol"
 )
 
 const (
@@ -28,6 +29,8 @@ const (
 	ownDylibZipPath      = "Payload/LINEPlay_Store.app/Frameworks/libraspberry.dylib"
 	ownEndpointZipPath   = "Payload/LINEPlay_Store.app/raspberry/endpoint.json"
 	ownEndpointParentDir = "Payload/LINEPlay_Store.app/raspberry"
+	ownQoLZipPath        = "Payload/LINEPlay_Store.app/raspberry/qol"
+	maxQoLBytes          = 4 << 10
 	infoPlistZipPath     = "Payload/LINEPlay_Store.app/Info.plist"
 	maxDylibSize         = 32 << 20
 	maxEndpointJSONBytes = 4 << 10
@@ -124,8 +127,9 @@ type rawDigest struct {
 
 // BuildPackage verifies the locked baseline IPA, validates the arm64 runtime dylib
 // and endpoint descriptor, patches the main executable in memory, and builds two
-// deterministic unsigned IPA byte streams in memory.
-func BuildPackage(sourceIPA, dylib, endpointJSONRaw []byte) (PackageResult, error) {
+// deterministic unsigned IPA byte streams in memory. qolList is the optional
+// raspberry/qol resource (internal/qol.Asset); nil adds no member.
+func BuildPackage(sourceIPA, dylib, endpointJSONRaw, qolList []byte) (PackageResult, error) {
 	if int64(len(sourceIPA)) != BaselineSize {
 		return PackageResult{}, fmt.Errorf("%w: size %d", ErrBaseline, len(sourceIPA))
 	}
@@ -141,6 +145,9 @@ func BuildPackage(sourceIPA, dylib, endpointJSONRaw []byte) (PackageResult, erro
 	}
 	canonicalEndpoint, err := validateEndpointJSON(endpointJSONRaw)
 	if err != nil {
+		return PackageResult{}, err
+	}
+	if err := validateQoLList(qolList); err != nil {
 		return PackageResult{}, err
 	}
 
@@ -171,22 +178,22 @@ func BuildPackage(sourceIPA, dylib, endpointJSONRaw []byte) (PackageResult, erro
 		return PackageResult{}, err
 	}
 
-	pkgA, err := assembleArchive(sourceIPA, patchedMain, dylib, canonicalEndpoint)
+	pkgA, err := assembleArchive(sourceIPA, patchedMain, dylib, canonicalEndpoint, qolList)
 	if err != nil {
 		return PackageResult{}, fmt.Errorf("ipa: package: assemble package A in memory: %w", err)
 	}
-	pkgB, err := assembleArchive(sourceIPA, patchedMain, dylib, canonicalEndpoint)
+	pkgB, err := assembleArchive(sourceIPA, patchedMain, dylib, canonicalEndpoint, qolList)
 	if err != nil {
 		return PackageResult{}, fmt.Errorf("ipa: package: assemble package B in memory: %w", err)
 	}
 	if !bytes.Equal(pkgA, pkgB) {
 		return PackageResult{}, errors.New("ipa: package: two independent in-memory package builds are not byte-identical")
 	}
-	retained, err := verifyPackage(sourceIPA, pkgA, patchedMain, dylib, canonicalEndpoint)
+	retained, err := verifyPackage(sourceIPA, pkgA, patchedMain, dylib, canonicalEndpoint, qolList)
 	if err != nil {
 		return PackageResult{}, fmt.Errorf("ipa: package: verify in-memory package A: %w", err)
 	}
-	retainedB, err := verifyPackage(sourceIPA, pkgB, patchedMain, dylib, canonicalEndpoint)
+	retainedB, err := verifyPackage(sourceIPA, pkgB, patchedMain, dylib, canonicalEndpoint, qolList)
 	if err != nil {
 		return PackageResult{}, fmt.Errorf("ipa: package: verify in-memory package B: %w", err)
 	}
@@ -372,6 +379,21 @@ func validateEndpointJSON(raw []byte) ([]byte, error) {
 	return canonical, nil
 }
 
+// validateQoLList accepts nil or the exact canonical internal/qol resource.
+func validateQoLList(list []byte) error {
+	if list == nil {
+		return nil
+	}
+	if len(list) == 0 || len(list) > maxQoLBytes {
+		return errors.New("ipa: package: QoL list size is outside bounds")
+	}
+	ids, err := qol.Parse(strings.Join(strings.Fields(string(list)), ","))
+	if err != nil || !bytes.Equal(qol.Asset(ids), list) {
+		return errors.New("ipa: package: QoL list is not a canonical list of known patches")
+	}
+	return nil
+}
+
 func validateDylibID(id string) error {
 	if id == "" {
 		return errors.New("ipa: package: LC_ID_DYLIB is required")
@@ -420,7 +442,7 @@ func parseSourceArchive(snapshot []byte) (*zip.Reader, error) {
 		if strings.EqualFold(f.Name, ownDylibZipPath) {
 			return nil, errors.New("ipa: package: source IPA already contains or case-collides with the own dylib dependency")
 		}
-		if strings.EqualFold(f.Name, ownEndpointZipPath) ||
+		if strings.EqualFold(f.Name, ownEndpointZipPath) || strings.EqualFold(f.Name, ownQoLZipPath) ||
 			strings.EqualFold(strings.TrimSuffix(f.Name, "/"), ownEndpointParentDir) {
 			return nil, errors.New("ipa: package: source IPA already contains or case-collides with the own endpoint descriptor path")
 		}
@@ -470,7 +492,7 @@ func readZipMember(f *zip.File, max uint64) ([]byte, error) {
 	return data, nil
 }
 
-func assembleArchive(snapshot, patchedMain, dylib, endpointJSON []byte) ([]byte, error) {
+func assembleArchive(snapshot, patchedMain, dylib, endpointJSON, qolList []byte) ([]byte, error) {
 	zr, err := zip.NewReader(bytes.NewReader(snapshot), int64(len(snapshot)))
 	if err != nil {
 		return nil, err
@@ -531,6 +553,11 @@ func assembleArchive(snapshot, patchedMain, dylib, endpointJSON []byte) ([]byte,
 	}
 	if err := writePayload(zw, ownEndpointZipPath, zip.Deflate, endpointJSON, nil, 0o644); err != nil {
 		return nil, fmt.Errorf("append endpoint JSON: %w", err)
+	}
+	if len(qolList) > 0 {
+		if err := writePayload(zw, ownQoLZipPath, zip.Deflate, qolList, nil, 0o644); err != nil {
+			return nil, fmt.Errorf("append QoL list: %w", err)
+		}
 	}
 	if err := zw.Close(); err != nil {
 		return nil, err
@@ -610,7 +637,7 @@ func stripTimeExtra(extra []byte) []byte {
 	return out
 }
 
-func verifyPackage(sourceIPA, packed, expectedMain, expectedDylib, expectedEndpointJSON []byte) (int, error) {
+func verifyPackage(sourceIPA, packed, expectedMain, expectedDylib, expectedEndpointJSON, expectedQoL []byte) (int, error) {
 	source, err := zip.NewReader(bytes.NewReader(sourceIPA), int64(len(sourceIPA)))
 	if err != nil {
 		return 0, err
@@ -619,8 +646,12 @@ func verifyPackage(sourceIPA, packed, expectedMain, expectedDylib, expectedEndpo
 	if err != nil {
 		return 0, err
 	}
-	if len(out.File) != len(source.File)+2 {
-		return 0, fmt.Errorf("output entry count %d, want %d", len(out.File), len(source.File)+2)
+	added := 2
+	if len(expectedQoL) > 0 {
+		added = 3
+	}
+	if len(out.File) != len(source.File)+added {
+		return 0, fmt.Errorf("output entry count %d, want %d", len(out.File), len(source.File)+added)
 	}
 	retained := 0
 	for i, src := range source.File {
@@ -680,7 +711,7 @@ func verifyPackage(sourceIPA, packed, expectedMain, expectedDylib, expectedEndpo
 		retained++
 	}
 
-	dylibAddition := out.File[len(out.File)-2]
+	dylibAddition := out.File[len(source.File)]
 	if dylibAddition.Name != ownDylibZipPath || dylibAddition.Method != zip.Deflate {
 		return 0, errors.New("own-dylib addition path or compression method mismatch")
 	}
@@ -698,7 +729,7 @@ func verifyPackage(sourceIPA, packed, expectedMain, expectedDylib, expectedEndpo
 		return 0, errors.New("own-dylib addition differs from the explicit input artifact")
 	}
 
-	endpointAddition := out.File[len(out.File)-1]
+	endpointAddition := out.File[len(source.File)+1]
 	if endpointAddition.Name != ownEndpointZipPath || endpointAddition.Method != zip.Deflate {
 		return 0, errors.New("endpoint addition path or compression method mismatch")
 	}
@@ -714,6 +745,20 @@ func verifyPackage(sourceIPA, packed, expectedMain, expectedDylib, expectedEndpo
 	}
 	if !bytes.Equal(addedEndpoint, expectedEndpointJSON) {
 		return 0, errors.New("endpoint addition differs from the validated canonical descriptor")
+	}
+	if added == 3 {
+		q := out.File[len(source.File)+2]
+		if q.Name != ownQoLZipPath || q.Method != zip.Deflate || q.Mode().Perm() != 0o644 ||
+			!q.Modified.Equal(packageFixedTime) {
+			return 0, errors.New("QoL list addition path, method, permissions or timestamp mismatch")
+		}
+		body, err := readZipMember(q, uint64(len(expectedQoL)))
+		if err != nil {
+			return 0, err
+		}
+		if !bytes.Equal(body, expectedQoL) {
+			return 0, errors.New("QoL list addition differs from the validated list")
+		}
 	}
 	return retained, nil
 }

@@ -64,6 +64,10 @@ Raspberry makes only these compatibility changes:
 - **In-app web pages and notices.** Odds, help and notice pages load from your server over verified TLS, without the old LINE service-closure popups.
 - **Android re-signing compatibility.** Only the check that blocks a re-signed APK is adjusted; every other check stays as it was.
 
+Optional quality-of-life patches, on by default (`--qol none` turns them off; see [docs/qol.md](docs/qol.md)):
+
+- **Shop page bar.** The Interior, Fashion and Face shops get the Closet's draggable `CURRENT/LAST` page bar, so you can jump straight to a page instead of swiping through every one.
+
 Verified so far:
 
 - [x] Launch, Discord sign-in and entering the Garden

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/festivities/raspberry/internal/descriptor"
+	"github.com/festivities/raspberry/internal/qol"
 )
 
 func allRequiredExports(baseAddr uint64) []syntheticExport {
@@ -57,23 +58,47 @@ func TestAssembleArchiveDeterministicAndPreservesRetainedRawMembers(t *testing.T
 		t.Fatalf("canonical endpoint=%s, want %s", canonicalEndpoint, wantCanonical)
 	}
 
-	pkgA, err := assembleArchive(source, patchedMain, dylib, canonicalEndpoint)
+	pkgA, err := assembleArchive(source, patchedMain, dylib, canonicalEndpoint, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkgB, err := assembleArchive(source, patchedMain, dylib, canonicalEndpoint)
+	pkgB, err := assembleArchive(source, patchedMain, dylib, canonicalEndpoint, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(pkgA, pkgB) {
 		t.Fatal("independent in-memory package builds differ")
 	}
-	retained, err := verifyPackage(source, pkgA, patchedMain, dylib, canonicalEndpoint)
+	retained, err := verifyPackage(source, pkgA, patchedMain, dylib, canonicalEndpoint, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if retained != 1 {
 		t.Fatalf("retained raw members=%d, want 1", retained)
+	}
+
+	// Optional QoL list: one extra member, verified exactly, refused when unexpected or missing.
+	qolList := qol.Asset(qol.Known)
+	withQoL, err := assembleArchive(source, patchedMain, dylib, canonicalEndpoint, qolList)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verifyPackage(source, withQoL, patchedMain, dylib, canonicalEndpoint, qolList); err != nil {
+		t.Fatalf("QoL package rejected: %v", err)
+	}
+	if _, err := verifyPackage(source, withQoL, patchedMain, dylib, canonicalEndpoint, nil); err == nil {
+		t.Fatal("unrequested QoL member accepted")
+	}
+	if _, err := verifyPackage(source, pkgA, patchedMain, dylib, canonicalEndpoint, qolList); err == nil {
+		t.Fatal("missing QoL member accepted")
+	}
+	if err := validateQoLList(qolList); err != nil {
+		t.Fatalf("canonical QoL list rejected: %v", err)
+	}
+	for _, bad := range [][]byte{{}, []byte("shop-scrollbar"), []byte("bogus\n"), []byte("shop-scrollbar\nshop-scrollbar\n")} {
+		if err := validateQoLList(bad); err == nil {
+			t.Fatalf("non-canonical QoL list %q accepted", bad)
+		}
 	}
 
 	sourceZip, err := zip.NewReader(bytes.NewReader(source), int64(len(source)))
@@ -464,14 +489,14 @@ func TestBuildPackageRequiresLockedBaselineAndValidDylib(t *testing.T) {
 	dylib := syntheticGuestAuthDylib(RequiredDylibID, allRequiredExports(0x200), 5)
 	endpointRaw := []byte(`{"v":1,"host":"cherry.example.org"}`)
 
-	if _, err := BuildPackage([]byte("not the locked IPA"), dylib, endpointRaw); err == nil {
+	if _, err := BuildPackage([]byte("not the locked IPA"), dylib, endpointRaw, nil); err == nil {
 		t.Fatal("unlocked source IPA was accepted")
 	} else if !errors.Is(err, ErrBaseline) {
 		t.Fatalf("wrong baseline error = %v, want ErrBaseline", err)
 	}
 
 	wrongHashIPA := make([]byte, BaselineSize)
-	if _, err := BuildPackage(wrongHashIPA, dylib, endpointRaw); err == nil {
+	if _, err := BuildPackage(wrongHashIPA, dylib, endpointRaw, nil); err == nil {
 		t.Fatal("wrong-SHA256 source IPA was accepted")
 	} else if !errors.Is(err, ErrBaseline) {
 		t.Fatalf("wrong hash error = %v, want ErrBaseline", err)
@@ -830,7 +855,7 @@ func TestBuildPackageRealBaselineIPA(t *testing.T) {
 	dylib := syntheticGuestAuthDylib(RequiredDylibID, exports, 5)
 	endpointRaw := []byte(`{"v":1,"host":"Cherry.Example.ORG","ports":{"443":8443}}`)
 
-	res, err := BuildPackage(sourceIPA, dylib, endpointRaw)
+	res, err := BuildPackage(sourceIPA, dylib, endpointRaw, nil)
 	if err != nil {
 		t.Fatalf("BuildPackage failed: %v", err)
 	}
@@ -897,7 +922,7 @@ func TestBuildPackageRealBaselineIPA(t *testing.T) {
 				subset = append(subset, ex)
 			}
 			incomplete := syntheticGuestAuthDylib(RequiredDylibID, subset, 5)
-			if _, err := BuildPackage(sourceIPA, incomplete, endpointRaw); err == nil {
+			if _, err := BuildPackage(sourceIPA, incomplete, endpointRaw, nil); err == nil {
 				t.Fatalf("BuildPackage accepted dylib missing %s", omitted)
 			}
 		})

@@ -154,6 +154,15 @@ out:
     return ok;
 }
 
+int rb_qol_install_shop_scrollbar(void);
+
+/* Optional QoL patch; call only after installNative succeeded. */
+JNIEXPORT jboolean JNICALL Java_dev_raspberry_Raspberry_installQolShopScrollbar(JNIEnv *env, jclass clazz) {
+    (void)env;
+    (void)clazz;
+    return rb_qol_install_shop_scrollbar() == 0 ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT jboolean JNICALL Java_dev_raspberry_Raspberry_nativeSetAuthUuid(JNIEnv *env, jclass clazz,
                                                                           jstring uuid) {
     char buf[RB_UUID_MAX + 1];

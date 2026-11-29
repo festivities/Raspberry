@@ -198,6 +198,35 @@ public final class Raspberry {
             throw new IllegalStateException("raspberry");
         }
         nativeInstalled = true;
+        installQol(application);
+    }
+
+    /** Optional QoL patches listed in assets/raspberry/qol. Never fails startup. */
+    private static void installQol(Context context) {
+        try {
+            InputStream in;
+            try {
+                in = context.getAssets().open("raspberry/qol");
+            } catch (FileNotFoundException e) {
+                return;
+            }
+            byte[] raw;
+            try {
+                raw = readCap(in, 4096, true);
+            } finally {
+                in.close();
+            }
+            if (raw == null) {
+                return;
+            }
+            for (String id : new String(raw, StandardCharsets.UTF_8).split("\\s+")) {
+                if (id.equals("shop-scrollbar") && !installQolShopScrollbar()) {
+                    Log.w("raspberry", "qol shop-scrollbar not installed");
+                }
+            }
+        } catch (Throwable t) {
+            Log.w("raspberry", "qol skipped " + t.getClass().getSimpleName());
+        }
     }
 
     public static String rewrite(String url) {
@@ -383,6 +412,7 @@ public final class Raspberry {
 
     private static native boolean installNative(String host, int[] ports);
     private static native boolean nativeSetAuthUuid(String uuid);
+    private static native boolean installQolShopScrollbar();
     private static native boolean nativeOnReauthComplete(long epoch, String uuid);
 
     /** Native upcall for closed session/auth reset reasons. */

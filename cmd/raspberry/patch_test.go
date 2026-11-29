@@ -112,6 +112,7 @@ func TestPatchUsage(t *testing.T) {
 		"no password":    append(base[:len(base)-2:len(base)-2], "--keystore", filepath.Join(dir, "k.p12")),
 		"bad port":       append(base[:len(base):len(base)], "--port", "53=53"),
 		"bad pin":        append(base[:len(base):len(base)], "--dev-pin-sha256", "abc"),
+		"bad qol":        append(base[:len(base):len(base)], "--qol", "bogus"),
 		"bad endpoint":   append(base[:len(base):len(base)], "--endpoint", "198.18.0.1"),
 		"extra arg":      append(base[:len(base):len(base)], "junk"),
 	}

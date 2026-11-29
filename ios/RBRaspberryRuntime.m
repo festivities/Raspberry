@@ -19,6 +19,7 @@
 #import "RBWebURLRouter.h"
 
 #include "RBKeyboardGeometry.h"
+#include "RBQoLShopScrollBar.h"
 #include "RBSocketRouter.h"
 #include "endpoint.h"
 
@@ -1476,6 +1477,46 @@ static void RBRaspberryRuntimeInstallKeyboardGeometryGuards(
         keyboard ? 1 : 0, trace ? 1 : 0);
 }
 
+// Optional QoL patches listed in the bundle's raspberry/qol (docs/qol.md).
+// Non-fatal: a missing list or failed guard leaves the game stock.
+static void RBRaspberryRuntimeInstallQoL(
+    const RBRaspberryRuntimeMainImage *mainImage) {
+    NSString *list = nil;
+    @try {
+        NSURL *url = [[NSBundle.mainBundle.resourceURL
+            URLByAppendingPathComponent:@"raspberry" isDirectory:YES]
+            URLByAppendingPathComponent:@"qol" isDirectory:NO];
+        NSData *data = url == nil ? nil : [NSData dataWithContentsOfURL:url];
+        if (data.length == 0 || data.length > 4096) {
+            return;
+        }
+        list = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    } @catch (id exception) {
+        (void)exception;
+        return;
+    }
+    NSArray<NSString *> *ids = [list componentsSeparatedByCharactersInSet:
+        NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (![ids containsObject:@"shop-scrollbar"]) {
+        return;
+    }
+    rb_ios_qol_image image = {0};
+    if ((mainImage->textInitialProtection & VM_PROT_EXECUTE) != 0 &&
+        mainImage->textVMAddress == RBRaspberryRuntimePreferredImageBase &&
+        (mainImage->dataInitialProtection & (VM_PROT_READ | VM_PROT_WRITE)) ==
+            (VM_PROT_READ | VM_PROT_WRITE) &&
+        mainImage->dataVMAddress >= RBRaspberryRuntimePreferredImageBase) {
+        image.base = (uintptr_t)mainImage->header;
+        image.text_rva = 0;
+        image.text_size = mainImage->textVMSize;
+        image.data_rva = mainImage->dataVMAddress - RBRaspberryRuntimePreferredImageBase;
+        image.data_size = mainImage->dataVMSize;
+    }
+    int rc = rb_ios_qol_shop_scrollbar_install(&image);
+    os_log(OS_LOG_DEFAULT, "raspberry-ios qol shop-scrollbar %{public}s",
+        rc == 0 ? "ok" : "failed");
+}
+
 static void RBRaspberryRuntimeOnLoginReadyMain(uint32_t source) {
     if (![NSThread isMainThread]) {
         return;
@@ -1655,6 +1696,7 @@ static BOOL RBRaspberryRuntimeInitialize(void) {
         return NO;
     }
     RBRaspberryRuntimeInstallKeyboardGeometryGuards(&mainImage);
+    RBRaspberryRuntimeInstallQoL(&mainImage);
 
     atomic_store_explicit(&RBRaspberryRuntimeHasEndpoint, endpoint != nil,
                           memory_order_release);

@@ -1,5 +1,7 @@
 # Patch inventory
 
+This file lists the **compatibility** patches, which are always applied. Optional quality-of-life patches (selected with `--qol`) are in [qol.md](qol.md).
+
 Target: LINE PLAY 10.1.0.0, versionCode 254, APK SHA-256 `aa6495a0430beef0c9a719a1f09fe836ff1c82a0f4f96235d47fffda070b45d1`. Other inputs must be refused. Offsets below are **uncompressed ELF file offsets**, not offsets inside the APK.
 
 Static findings are not device acceptance. Implementation and runtime checks are in progress; no patch here has yet passed a complete game session.

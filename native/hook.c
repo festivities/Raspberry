@@ -900,6 +900,19 @@ static int install_slots(const struct rb_game_image *g) {
     return 0;
 }
 
+int rb_qol_shop_scrollbar_install(const struct rb_game_image *g);
+
+/* Optional QoL patches. Independent of rb_install; failure leaves the game stock. */
+int rb_qol_install_shop_scrollbar(void) {
+    struct rb_game_image image;
+    memset(&image, 0, sizeof image);
+    dl_iterate_phdr(phdr_cb, &image);
+    if (image.count != 1) {
+        return -1;
+    }
+    return rb_qol_shop_scrollbar_install(&image);
+}
+
 int rb_install(const rb_config *cfg) {
     struct rb_game_image image;
     int zero = 0;

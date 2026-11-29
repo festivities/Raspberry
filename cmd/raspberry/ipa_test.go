@@ -361,22 +361,32 @@ func TestIPAPatchRealBaselineIPA(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer zr.Close()
-	if len(zr.File) != 3152 {
-		t.Fatalf("output entries=%d, want 3152", len(zr.File))
+	if len(zr.File) != 3153 {
+		t.Fatalf("output entries=%d, want 3153 (3152 + default QoL list)", len(zr.File))
 	}
-	var gotEndpoint []byte
+	var gotEndpoint, gotQoL []byte
 	for _, f := range zr.File {
-		if f.Name == "Payload/LINEPlay_Store.app/raspberry/endpoint.json" {
-			rc, err := f.Open()
-			if err != nil {
-				t.Fatal(err)
-			}
-			gotEndpoint, err = io.ReadAll(rc)
-			rc.Close()
-			if err != nil {
-				t.Fatal(err)
-			}
+		var dst *[]byte
+		switch f.Name {
+		case "Payload/LINEPlay_Store.app/raspberry/endpoint.json":
+			dst = &gotEndpoint
+		case "Payload/LINEPlay_Store.app/raspberry/qol":
+			dst = &gotQoL
+		default:
+			continue
 		}
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		*dst, err = io.ReadAll(rc)
+		rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if string(gotQoL) != "shop-scrollbar\n" {
+		t.Fatalf("packaged QoL list=%q", gotQoL)
 	}
 	const wantEndpoint = `{"v":1,"host":"cherry.example.org","ports":{"10000":10000,"10123":10123,"443":8443,"80":80}}`
 	if string(gotEndpoint) != wantEndpoint {

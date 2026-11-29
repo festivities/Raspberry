@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/festivities/raspberry/internal/ipa"
+	"github.com/festivities/raspberry/internal/qol"
 )
 
 const (
@@ -71,6 +72,7 @@ func cmdIPAPatch(args []string, stdout, stderr io.Writer) int {
 	fs.Var(ports, "port", "repeatable <client-port>=<endpoint-port>; client ports 80, 443, 10000, 10123")
 	outDir := fs.String("out", "", "absolute output directory outside every repository")
 	dylibPath := fs.String("dylib", filepath.Join("build", "ios", "libraspberry.dylib"), "path to libraspberry.dylib")
+	qolFlag := fs.String("qol", qol.Default, "optional QoL patches: all, none, or a comma list (docs/qol.md)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -95,6 +97,11 @@ func cmdIPAPatch(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	_, asset, err := descriptorAsset(*host, ports)
+	if err != nil {
+		fmt.Fprintf(stderr, "raspberry ipa patch: %v\n", err)
+		return 2
+	}
+	qolIDs, err := qol.Parse(*qolFlag)
 	if err != nil {
 		fmt.Fprintf(stderr, "raspberry ipa patch: %v\n", err)
 		return 2
@@ -135,7 +142,7 @@ func cmdIPAPatch(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	res, err := ipa.BuildPackage(sourceIPA, dylib, asset)
+	res, err := ipa.BuildPackage(sourceIPA, dylib, asset, qol.Asset(qolIDs))
 	if err != nil {
 		fmt.Fprintf(stderr, "raspberry ipa patch: %v\n", err)
 		return 1
@@ -223,5 +230,5 @@ func readBoundedRegularFile(path string, maxBytes int64, label string) ([]byte, 
 func usageIPA(w io.Writer) {
 	fmt.Fprintln(w, "usage: raspberry ipa inspect --ipa <file>")
 	fmt.Fprintln(w, "       raspberry ipa patch --ipa <file> --endpoint <host> --out <dir>")
-	fmt.Fprintln(w, "                           [--port 443=8443]... [--dylib <file>]")
+	fmt.Fprintln(w, "                           [--port 443=8443]... [--dylib <file>] [--qol all|none|<id>,...]")
 }

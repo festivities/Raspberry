@@ -51,6 +51,8 @@ After the native tables are applied, patch runs dexpatch `patch` and then dexpat
 
 `--dev-pin-sha256` is optional and off by default. It is 64 hex characters, the SHA-256 of the endpoint leaf certificate, written only to `assets/raspberry/devPinSha256` when the flag is set. The client still requires platform certificate validation first; the pin is an extra check for that endpoint. It does not make a self-signed certificate trusted, and it does not change WebView or Chrome trust. A build that sets it prints a lab warning.
 
+`--qol` selects optional quality-of-life patches: `all` (default), `none`, or a comma list of ids. Compatibility patches are always applied. `ipa patch` takes the same flag. The ids and their effects are in [qol.md](qol.md).
+
 `version` prints `raspberry 0.0.0-r0`.
 
 ## iOS inspection and patching

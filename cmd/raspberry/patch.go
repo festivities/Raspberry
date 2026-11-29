@@ -22,6 +22,7 @@ import (
 	"github.com/festivities/raspberry/internal/baseline"
 	"github.com/festivities/raspberry/internal/descriptor"
 	"github.com/festivities/raspberry/internal/patch"
+	"github.com/festivities/raspberry/internal/qol"
 	"github.com/festivities/raspberry/internal/sign"
 )
 
@@ -32,6 +33,8 @@ const (
 	devPinAsset = "assets/raspberry/devPinSha256"
 	// endpointAsset is the baked descriptor.
 	endpointAsset = "assets/raspberry/endpoint.json"
+	// qolAsset lists the selected optional QoL patches; absent when none.
+	qolAsset = "assets/raspberry/qol"
 )
 
 // portMap collects repeatable --port <client-port>=<endpoint-port> flags.
@@ -113,6 +116,7 @@ func cmdPatch(args []string, stdout, stderr io.Writer) int {
 	ports := portMap{}
 	fs.Var(ports, "port", "repeatable <client-port>=<endpoint-port>; client ports 80, 443, 10000, 10123")
 	pin := fs.String("dev-pin-sha256", "", "embed a developer certificate pin (64 hex, lab only)")
+	qolFlag := fs.String("qol", qol.Default, "optional QoL patches: all, none, or a comma list (docs/qol.md)")
 	outDir := fs.String("out", "", "absolute output directory outside every repository")
 	buildDir := fs.String("build", "build", "artifact tree: native/<abi>/, dex/, dexpatch/")
 	patchesDir := fs.String("patches", "patches", "patch table directory")
@@ -163,6 +167,11 @@ func cmdPatch(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "raspberry patch: %v\n", err)
 		return 2
 	}
+	qolIDs, err := qol.Parse(*qolFlag)
+	if err != nil {
+		fmt.Fprintf(stderr, "raspberry patch: %v\n", err)
+		return 2
+	}
 
 	// The input lock is the primary gate; nothing else is meaningful without it.
 	if err := baseline.Verify(*apkPath); err != nil {
@@ -180,6 +189,7 @@ func cmdPatch(args []string, stdout, stderr io.Writer) int {
 		outDir:    *outDir,
 		endpoint:  asset,
 		pin:       pinBytes,
+		qol:       qol.Asset(qolIDs),
 		build:     art,
 		keystore:  *keystore,
 		alias:     *alias,
@@ -223,6 +233,7 @@ type buildRequest struct {
 	outDir    string
 	endpoint  []byte
 	pin       []byte
+	qol       []byte
 	build     artifacts
 	keystore  string
 	alias     string
@@ -403,6 +414,9 @@ func buildAPK(ctx context.Context, req buildRequest, stdout io.Writer) error {
 	}
 	if req.pin != nil {
 		additions[devPinAsset] = req.pin
+	}
+	if req.qol != nil {
+		additions[qolAsset] = req.qol
 	}
 	replacements := map[string][]byte{
 		"lib/arm64-v8a/libgame.so":   new64,

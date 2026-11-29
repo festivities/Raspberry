@@ -1,5 +1,29 @@
 # Raspberry — Plan (PLAN.md)
 
+## QoL: shop page bar — 2026-11-29 [S + host/package + V AVD; iOS not built]
+
+- **Request (user):** reuse the Closet's draggable `CURRENT/LAST` page bar in the Interior, Fashion and Face shops, on Android and iOS. Separate mandatory compatibility patches from optional QoL patches. The user asked for everything to be done as main agent, with a `tester` allowed for Android.
+- **RE [S]:** the Closet bar is the stock `NaPageScrollBar` (`common_scroll.plist`, a downloaded asset), wired in `NaClosetLayer::GetPageScrollBar` / `OnPageScrollBarSetPage` / `OnTableViewChangePageMoveStart`. The shops use the same paging `arts::CTableView` with only its built-in indicator. `reloadData` always resets the content offset, so each shop's main-table delegate `scrollViewDidScroll` fires on swipes, animations, `SetPage` and every reload (including empty ones). Android arm64 symbols are exported. The iOS executable is stripped of C++ names, so functions were matched by strings and xrefs. iOS layouts differ from Android: table tail −24 bytes, bar +8, shop delegate `+0x310` vs `+0x308`. iOS vtables are in RW `__DATA,__const` (single `__DATA` segment). All offsets, VAs and RVAs are in `native/qol_android.c`, `ios/RBQoLShopScrollBar.c` and docs/qol.md.
+- **Implementation:**
+  - Shared C core `native/qol_scrollbar.{h,c}` plus host test `native/qol_scrollbar_test.c`.
+  - Android glue `native/qol_android.c`: four RELRO slots plus eight stock functions, each pinned VA cross-checked with dlsym, arm64 only. `hook.c` `rb_qol_install_shop_scrollbar` and JNI `installQolShopScrollbar` are called from `Raspberry.afterGameLoad` only when `assets/raspberry/qol` lists the id. Non-fatal.
+  - iOS glue `ios/RBQoLShopScrollBar.{h,c}` plus `RBRaspberryRuntimeInstallQoL` (bundle `raspberry/qol`), and `scripts/build-ios-runtime.sh` compiles both C files.
+  - `internal/qol` (ids, `--qol` parse, resource bytes). `cmd/raspberry` `patch`/`ipa patch` `--qol`. `internal/ipa` packages and verifies an optional third member. Docs: docs/qol.md, a patches.md header note, usage.md, README.
+- **Verified [V host]:** `scripts/gate.ps1` (incl. `qol_scrollbar_test`), uncached `go test -race -count=1 ./...` (9 packages; the real-baseline IPA CLI test sees the QoL member), both NDK ABIs with `-Wall -Werror`, Android host tests and D8. The iOS C files pass an arm64 `-Wall -Wextra -Werror` syntax check with NDK clang only: **no `xcrun` build, package or device run.**
+- **Verified [V AVD Raspberry `emulator-5559`, same-signer in-place, data kept]:**
+  - Build `qol1` (`83d23492…`) logged `qol shop-scrollbar ok` after `reauth ok`. Interior and Fashion passed (balloons `239/474` and `205/408`). The Face bar sat off-screen, which the user also noticed.
+  - Fix: per-shop placement in the core (Face track inside the grid bottom).
+  - Build `qol2` (`ea205bc7cc7c477102ee16b92510a25e4f9713ea063d8189e86f9a0a8f04f426`, 66,805,793 B, signer `80a0db2a…`, v1/v2/v3, A/B byte-identical) passed Face (balloon `2/3`, tap/drag/hold land on the right page, no category flip, second row visible) and an Interior recheck. Crash buffers were empty.
+  - Against `chatclip-b`, only `classes5.dex`, both `libraspberry.so`, the new `assets/raspberry/qol` and `META-INF` differ.
+  - The tester used no purchase, item or Save taps. In the Face shop it pressed Start and accepted only the leave/discard dialog.
+  - The first test drag started 82 px from the left edge, triggered Android's back gesture and left the shop (documented limit).
+  - The `qol2` startup log was cleared by the tester's `logcat -c` after launch, but the attached bar proves the install ran.
+- **Private (never stage):** `%TEMP%\opencode\raspberry\qol-scrollbar-20261129\` holds `build-qol.ps1`, `raspberry.exe`, `qol1-{a,b}`, `qol2-{a,b}`, `device\` screenshots/logs, `plist\` (UI plists copied read-only from Cherry archive backups) and `ida\` (job copies). User-requested distribution file: `qol2-a\raspberry-lineplay-10.1.0.0.apk`.
+- **Next:**
+  1. On the Mac: `scripts/build-ios-runtime.sh`, `scripts/test-ios-core.sh`, `scripts/gate.sh`, then `raspberry ipa patch` (default `--qol all`) and an in-place `myphone` update. Check the `raspberry-ios qol shop-scrollbar ok` log and the three shops, especially the Face bar near the home indicator.
+  2. Optional: the Interior *set* shop and 32-bit ARMv7 are not covered.
+  3. Commit only when the user asks.
+
 ## HANDOFF INITIATED — 2026-11-28 (Android emulator chat text) [S + host/package + user-verified]
 
 **Resume here.** Read `.agents/{AGENTS,PLAN,CONTRACT,HISTORY}.md` and [docs/patches.md "Android edit-text clip without a soft keyboard"](../docs/patches.md). Verify `git log -1`, `git status --short --branch` and `git ls-remote origin refs/heads/main`, then append **HANDOFF ACCEPTED**. The fix was committed by the user as `b7d76a4`; this handoff commit records user verification. Read Git for the actual delivery outcome. No subagent, device task, capture or IDA lease is active. The AVD Raspberry emulator (`emulator-5559`) may still be running from this session; it was left as is.
