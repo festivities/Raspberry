@@ -1,6 +1,15 @@
 # Raspberry — Plan (PLAN.md)
 
-## QoL: shop page bar — 2026-11-29 [S + host/package + V AVD; iOS not built]
+## HANDOFF INITIATED — 2026-11-29 (QoL shop page bar) [S + host/package + V AVD + user-verified iOS]
+
+**Resume here.** Read `.agents/{AGENTS,PLAN,CONTRACT,HISTORY}.md`, then [docs/qol.md](../docs/qol.md) for optional QoL patches; [docs/patches.md](../docs/patches.md) covers the mandatory compatibility patches. Verify `git log -1`, `git status --short --branch` and `git ls-remote origin refs/heads/main`, then append **HANDOFF ACCEPTED**. The feature is commit `81a3964` (pushed). The user asked for commit, push and a zero-context handoff of these context files; read Git for the actual handoff commit. No subagent, device task, capture or IDA lease is active. AVD Raspberry (`emulator-5559`) may still be running with build `qol2` installed, on the user's account in the Garden; it was left as is. The 2026-11-28 chat-text handoff was accepted and moved to HISTORY.
+
+- **Status:** `shop-scrollbar` is done on both platforms.
+  - **Android:** AVD-verified in all three shops. The user received distribution APK `qol2-a` (details below).
+  - **iOS:** **user-verified on iPhone 15 Pro Max (2026-11-29).** The user built from `81a3964` on the Mac, installed the IPA and reports that the bar works perfectly in the shops in their tests. No log, screenshot or IPA hash was collected, and the Face-shop home-indicator edge case was not checked on its own.
+- **Next (only if asked):** further QoL patches follow the policy in AGENTS (`internal/qol.Known` id, `docs/qol.md` entry, non-fatal runtime install, host test, device check). Not covered: the Interior *set* shop and 32-bit ARMv7. On new reports, check the Face bar near the home indicator on Face ID iPhones, and the Android edge-back gesture at page 1.
+
+### Slice record (2026-11-29)
 
 - **Request (user):** reuse the Closet's draggable `CURRENT/LAST` page bar in the Interior, Fashion and Face shops, on Android and iOS. Separate mandatory compatibility patches from optional QoL patches. The user asked for everything to be done as main agent, with a `tester` allowed for Android.
 - **RE [S]:** the Closet bar is the stock `NaPageScrollBar` (`common_scroll.plist`, a downloaded asset), wired in `NaClosetLayer::GetPageScrollBar` / `OnPageScrollBarSetPage` / `OnTableViewChangePageMoveStart`. The shops use the same paging `arts::CTableView` with only its built-in indicator. `reloadData` always resets the content offset, so each shop's main-table delegate `scrollViewDidScroll` fires on swipes, animations, `SetPage` and every reload (including empty ones). Android arm64 symbols are exported. The iOS executable is stripped of C++ names, so functions were matched by strings and xrefs. iOS layouts differ from Android: table tail −24 bytes, bar +8, shop delegate `+0x310` vs `+0x308`. iOS vtables are in RW `__DATA,__const` (single `__DATA` segment). All offsets, VAs and RVAs are in `native/qol_android.c`, `ios/RBQoLShopScrollBar.c` and docs/qol.md.
@@ -9,7 +18,7 @@
   - Android glue `native/qol_android.c`: four RELRO slots plus eight stock functions, each pinned VA cross-checked with dlsym, arm64 only. `hook.c` `rb_qol_install_shop_scrollbar` and JNI `installQolShopScrollbar` are called from `Raspberry.afterGameLoad` only when `assets/raspberry/qol` lists the id. Non-fatal.
   - iOS glue `ios/RBQoLShopScrollBar.{h,c}` plus `RBRaspberryRuntimeInstallQoL` (bundle `raspberry/qol`), and `scripts/build-ios-runtime.sh` compiles both C files.
   - `internal/qol` (ids, `--qol` parse, resource bytes). `cmd/raspberry` `patch`/`ipa patch` `--qol`. `internal/ipa` packages and verifies an optional third member. Docs: docs/qol.md, a patches.md header note, usage.md, README.
-- **Verified [V host]:** `scripts/gate.ps1` (incl. `qol_scrollbar_test`), uncached `go test -race -count=1 ./...` (9 packages; the real-baseline IPA CLI test sees the QoL member), both NDK ABIs with `-Wall -Werror`, Android host tests and D8. The iOS C files pass an arm64 `-Wall -Wextra -Werror` syntax check with NDK clang only: **no `xcrun` build, package or device run.**
+- **Verified [V host]:** `scripts/gate.ps1` (incl. `qol_scrollbar_test`), uncached `go test -race -count=1 ./...` (9 packages; the real-baseline IPA CLI test sees the QoL member), both NDK ABIs with `-Wall -Werror`, Android host tests and D8. On Windows the iOS C files had only an arm64 `-Wall -Wextra -Werror` NDK-clang syntax check. The user later built and ran iOS on the Mac (see Status).
 - **Verified [V AVD Raspberry `emulator-5559`, same-signer in-place, data kept]:**
   - Build `qol1` (`83d23492…`) logged `qol shop-scrollbar ok` after `reauth ok`. Interior and Fashion passed (balloons `239/474` and `205/408`). The Face bar sat off-screen, which the user also noticed.
   - Fix: per-shop placement in the core (Face track inside the grid bottom).
@@ -18,25 +27,14 @@
   - The tester used no purchase, item or Save taps. In the Face shop it pressed Start and accepted only the leave/discard dialog.
   - The first test drag started 82 px from the left edge, triggered Android's back gesture and left the shop (documented limit).
   - The `qol2` startup log was cleared by the tester's `logcat -c` after launch, but the attached bar proves the install ran.
-- **Private (never stage):** `%TEMP%\opencode\raspberry\qol-scrollbar-20261129\` holds `build-qol.ps1`, `raspberry.exe`, `qol1-{a,b}`, `qol2-{a,b}`, `device\` screenshots/logs, `plist\` (UI plists copied read-only from Cherry archive backups) and `ida\` (job copies). User-requested distribution file: `qol2-a\raspberry-lineplay-10.1.0.0.apk`.
-- **Next:**
-  1. On the Mac: `scripts/build-ios-runtime.sh`, `scripts/test-ios-core.sh`, `scripts/gate.sh`, then `raspberry ipa patch` (default `--qol all`) and an in-place `myphone` update. Check the `raspberry-ios qol shop-scrollbar ok` log and the three shops, especially the Face bar near the home indicator.
-  2. Optional: the Interior *set* shop and 32-bit ARMv7 are not covered.
-  3. Commit only when the user asks.
-
-## HANDOFF INITIATED — 2026-11-28 (Android emulator chat text) [S + host/package + user-verified]
-
-**Resume here.** Read `.agents/{AGENTS,PLAN,CONTRACT,HISTORY}.md` and [docs/patches.md "Android edit-text clip without a soft keyboard"](../docs/patches.md). Verify `git log -1`, `git status --short --branch` and `git ls-remote origin refs/heads/main`, then append **HANDOFF ACCEPTED**. The fix was committed by the user as `b7d76a4`; this handoff commit records user verification. Read Git for the actual delivery outcome. No subagent, device task, capture or IDA lease is active. The AVD Raspberry emulator (`emulator-5559`) may still be running from this session; it was left as is.
-
-- **User-verified (2026-11-28):** one of the reporting players now sees what they type in the chat field. Their emulator is unknown. The user's own AVD account was not separately reported.
-- **Next (only on new reports):** if a phone player reports a chat-field regression (field cut off or drawn over the keyboard), revisit the unbounded bottom edge in `Raspberry.clipEditText`.
-
-- **Report (user):** emulator players (and the user's own AVD) cannot see what they type in the chat box; sending works.
-- **Cause [S]:** stock `ArtsEditTextLayout.dispatchDraw` clips a bottom band (`getBaseClippingRect` also subtracts the top inset from the bottom). Without a soft keyboard (hardware keyboard, `show_ime_with_hard_keyboard=0`; AVD Raspberry has `hw.keyboard=yes` and the setting is `0`), the chat bar stays at the screen bottom inside that band. Details: docs/patches.md "Android edit-text clip without a soft keyboard".
-- **Fix (delivered `b7d76a4`):** a same-width `classes3` swap, `Canvas.clipPath` → `Raspberry.clipEditText` (left/top/right kept, bottom unbounded). Files: `android/src/dev/raspberry/Raspberry.java`, `tools/dexpatch/.../{Edits,Refs,Main,SelfTest}.java`, `internal/patch/{dex,dex_test}.go`, `docs/patches.md`.
-- **Verified [V host/package]:** `scripts/gate.ps1`, `build-dexpatch.ps1` (selftest incl. `editTextClip`), `build-dex.ps1`, `android/host-test.ps1`, both native builds. Real baseline `verify ok classes=8438 untouched=56282 edited=20`. Deterministic signed pair `%TEMP%\opencode\raspberry\chatinput-20261128\chatclip-{a,b}\raspberry-lineplay-10.1.0.0.apk`: 66,801,622 B, SHA-256 `d2002eee6162a5adc9fb26f907efd6e5a8d5c96a2eca79d18aa5675326d46cc0`, distribution signer. Against `samsung-got2-b`, only `classes3.dex`, `classes5.dex` and `META-INF` signatures differ; both native libraries are identical. Built by private `build-chatclip.ps1`.
-- **Device:** installed in place on AVD Raspberry (`emulator-5559`). The app launches to the existing new-avatar intro. That AVD account has no avatar or chat yet, so the fix was not exercised there; it is user-verified by a player instead (above).
-- **Note:** a pre-fix launch hit one ANR ("Input dispatching timed out") from a tap about 70 s after a cold boot at system load 10 (swiftshader + translation). It is not an app defect.
+- **Private (never stage):** `%TEMP%\opencode\raspberry\qol-scrollbar-20261129\` holds:
+  - `build-qol.ps1` and a `raspberry.exe` built from the working tree;
+  - `qol1-{a,b}` (superseded) and `qol2-{a,b}`;
+  - `device\` screenshots and logs (the logs may contain auth material; never quote them);
+  - `plist\` UI plists copied read-only from the Cherry archive backups, plus a `plistdump` tree;
+  - `ida\LINEPlay_Store-qol` (copy of the locked iOS main) and its fresh IDA analysis `LINEPlay_Store-qol.i64`, kept for future iOS RE on Windows. The arm64 copy of Cherry's database was closed and deleted; the pristine original is untouched.
+  - User-requested distribution file: `qol2-a\raspberry-lineplay-10.1.0.0.apk`.
+- **Process note:** a shell command accidentally invoked the global `python` shim. No code ran (it waited on stdin), and it was stopped at once. Never start `python` outside the project `.venv`.
 
 ## Prior handoff — 2026-11-27 (Android Samsung GOT startup fix; superseded by 2026-11-28)
 
