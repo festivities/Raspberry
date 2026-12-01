@@ -912,7 +912,7 @@ static BOOL RBRaspberryRuntimeSyncUIKitSignInGate(void) {
         RBRaspberryRuntimeSignInOverlay == nil) {
         return NO;
     }
-    if (!RBRaspberryRuntimeSessionController.requiresSignInOverlay) {
+    if (!RBRaspberryRuntimeSignInOverlay.wantsOverlay) {
         [RBRaspberryRuntimeSignInOverlay detachOverlay];
         RBRaspberryRuntimeStopOverlayPollTimer();
         return YES;
@@ -971,6 +971,8 @@ static void RBRaspberryRuntimeInstallUIKitSignInGateOnMain(void) {
     if (RBRaspberryRuntimeSignInOverlay == nil) {
         RBRaspberryRuntimeSignInOverlay = [[RBAuthUIKitSignInOverlay alloc]
             initWithSessionController:RBRaspberryRuntimeSessionController];
+        // Once per process: the card also opens when signed in, so the server and language rows are reachable.
+        RBRaspberryRuntimeSignInOverlay.showsLaunchCard = YES;
     }
     if (RBRaspberryRuntimeSignInOverlay == nil) {
         return;
@@ -1001,7 +1003,7 @@ static void RBRaspberryRuntimeInstallUIKitSignInGateOnMain(void) {
     }
 
     if (RBRaspberryRuntimeOverlayPollTimer == nil &&
-        RBRaspberryRuntimeSessionController.requiresSignInOverlay) {
+        RBRaspberryRuntimeSignInOverlay.wantsOverlay) {
         RBRaspberryRuntimeOverlayPollAttempts = 0;
         RBRaspberryRuntimeOverlayPollTimer = [NSTimer
             timerWithTimeInterval:0.25
