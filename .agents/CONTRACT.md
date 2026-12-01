@@ -136,6 +136,7 @@ Carry a secret of any operator; contact any host the stock client would not; tru
   3. **Custom Tabs browser preference on Android (2026-12-02):** `Raspberry.openBrowser` (`dev.raspberry.core.BrowserPicker`) now prefers a `CustomTabsService`-capable browser (respecting the user's default if it supports Custom Tabs, otherwise preferring Chrome or another Custom Tabs browser) with fallback to default `ACTION_VIEW`. No change to `return=raspberry://auth`, PKCE or exchange.
   4. **Upload headers & encoding (2026-12-01):** acknowledged; Raspberry does not touch `User-Agent`, `X-Requested-With`, `OBSOBS_` upload boundaries or PNG encoding.
   5. **32-bit `armeabi-v7a` ELF build compatibility:** `armeabi-v7a/libraspberry.so` is now linked with 4 KB alignment (`p_align=0x1000`) and both SysV `DT_HASH` and `DT_GNU_HASH` (restricting 16 KB alignment to `arm64-v8a`) alongside fixed GOT-install stage diagnostics for 32-bit emulator reports (BlueStacks 5 `Nougat32`).
+  6. **Optional `--rename <name>` display-name flag (`58dbff3`):** updates app display name only (preserving stock package/bundle IDs for in-place upgrades). Both platforms (`e6d6762` + `58dbff3`) are user-verified loading into Garden on Android (AVD `Raspberry`, Android 17) and iOS (iPhone 15 Pro Max). No server or protocol change requested.
 
 ## 5 Changelog
 
