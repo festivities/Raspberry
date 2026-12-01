@@ -53,6 +53,8 @@ After the native tables are applied, patch runs dexpatch `patch` and then dexpat
 
 `--qol` selects optional quality-of-life patches: `all` (default), `none`, or a comma list of ids. Compatibility patches are always applied. `ipa patch` takes the same flag. The ids and their effects are in [qol.md](qol.md).
 
+`--rename <name>` is optional on both `patch` and `ipa patch`. When set, it changes only the app's display name (Android `<application>`/`GateWay` `android:label`; iOS `Info.plist` `CFBundleDisplayName`/`CFBundleName` plus all six localized `*.lproj/InfoPlist.strings`) while preserving the stock package/bundle ID so existing players can still upgrade in-place. Valid UTF-8 up to 80 characters, no control characters or whitespace-only names.
+
 `version` prints `raspberry 0.0.0-r0`.
 
 ## iOS inspection and patching

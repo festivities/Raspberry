@@ -278,3 +278,23 @@ func TestKeygenUsage(t *testing.T) {
 		t.Fatalf("%s was written", ks)
 	}
 }
+
+func TestPatchRenameFlagValidation(t *testing.T) {
+	dir := tempDir(t)
+	outDir := filepath.Join(dir, "out")
+	ks := filepath.Join(dir, "k.p12")
+	for _, bad := range []string{"   ", "bad\nname", strings.Repeat("a", 81)} {
+		var out, errb bytes.Buffer
+		code := run([]string{
+			"patch", "--apk", filepath.Join(dir, "in.apk"),
+			"--endpoint", "cherry.example.org",
+			"--out", outDir,
+			"--keystore", ks,
+			"--password-env", "PW",
+			"--rename", bad,
+		}, &out, &errb)
+		if code != 2 || !strings.Contains(errb.String(), "--rename") {
+			t.Fatalf("bad rename %q: code=%d stderr=%q", bad, code, errb.String())
+		}
+	}
+}

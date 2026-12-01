@@ -6,7 +6,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 	"unicode/utf16"
+	"unicode/utf8"
 )
 
 // ManifestSHA is the locked digest of the stock binary AndroidManifest.xml
@@ -37,26 +39,74 @@ const (
 	axmlValBool = 0x12 // TYPE_INT_BOOLEAN
 
 	resTheme     = 0x01010000
+	resLabel     = 0x01010001
 	resName      = 0x01010003
 	resExported  = 0x01010010
 	resScheme    = 0x01010027
 	resHost      = 0x01010028
 	resNoDisplay = 0x01030055 // @android:style/Theme.NoDisplay
+
+	launcherActivity = "jp.naver.lineplay.android.GateWay"
 )
+
+// ManifestOptions controls optional edits applied to the locked stock
+// AndroidManifest.xml alongside dev.raspberry.AuthReturn.
+type ManifestOptions struct {
+	Rename string // optional display name (replaces android:label on <application> and GateWay)
+}
+
+// ValidateRename checks an optional display name for --rename.
+func ValidateRename(name string) error {
+	if name == "" {
+		return nil
+	}
+	if !utf8.ValidString(name) {
+		return errors.New("--rename must be valid UTF-8")
+	}
+	if strings.TrimSpace(name) == "" {
+		return errors.New("--rename cannot be whitespace only")
+	}
+	if utf8.RuneCountInString(name) > 80 || len(name) > 256 {
+		return errors.New("--rename is too long (max 80 characters)")
+	}
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f {
+			return errors.New("--rename cannot contain control characters")
+		}
+	}
+	return nil
+}
 
 // AddAuthReturn adds the raspberry://auth return activity as the last child of
 // <application> in the locked stock manifest. Strings and nodes that already
 // exist keep their indices and bytes; only new strings and nodes are added.
 func AddAuthReturn(manifest []byte) ([]byte, error) {
+	return PatchManifest(manifest, ManifestOptions{})
+}
+
+// PatchManifest verifies the locked stock manifest SHA-256, adds
+// dev.raspberry.AuthReturn, and applies optional Rename.
+func PatchManifest(manifest []byte, opts ManifestOptions) ([]byte, error) {
+	if err := ValidateRename(opts.Rename); err != nil {
+		return nil, err
+	}
 	sum := sha256.Sum256(manifest)
 	if got := hex.EncodeToString(sum[:]); got != ManifestSHA {
 		return nil, fmt.Errorf("%w: got %s", ErrHash, got)
 	}
-	return addAuthReturn(manifest)
+	return patchManifest(manifest, opts)
 }
 
 // addAuthReturn is AddAuthReturn without the digest lock, for synthetic inputs.
 func addAuthReturn(in []byte) ([]byte, error) {
+	return patchManifest(in, ManifestOptions{})
+}
+
+// patchManifest is PatchManifest without the digest lock, for synthetic inputs.
+func patchManifest(in []byte, opts ManifestOptions) ([]byte, error) {
+	if err := ValidateRename(opts.Rename); err != nil {
+		return nil, err
+	}
 	root, err := chunkAt(in, 0)
 	if err != nil || root.typ != axmlTypeXML || root.hdr != 8 || root.size != len(in) {
 		return nil, ErrManifest
@@ -92,48 +142,6 @@ func addAuthReturn(in []byte) ([]byte, error) {
 		ids[i] = le32(in, mapOff+8+4*i)
 	}
 
-	// Walk the nodes: the android namespace, strict nesting, and the one
-	// </application> that sits at depth 2 under <manifest>.
-	var open []string
-	nsURI, appEnd, appEnds := -1, -1, 0
-	for off := mapOff + rm.size; off < len(in); {
-		c, err := chunkAt(in, off)
-		if err != nil || c.hdr != 16 || c.size < 24 {
-			return nil, ErrManifest
-		}
-		ref := int(le32(in, off+20)) // namespace URI, or element name
-		switch c.typ {
-		case axmlTypeNSBeg:
-			if ref < count && strs[ref] == axmlNSURI && nsURI < 0 {
-				nsURI = ref
-			}
-		case axmlTypeNSEnd:
-		case axmlTypeBeg:
-			if ref >= count {
-				return nil, ErrManifest
-			}
-			open = append(open, strs[ref])
-		case axmlTypeEnd:
-			if ref >= count || len(open) == 0 || open[len(open)-1] != strs[ref] {
-				return nil, ErrManifest
-			}
-			if strs[ref] == "application" {
-				appEnds++
-				if len(open) != 2 || open[0] != "manifest" {
-					return nil, ErrManifest
-				}
-				appEnd = off
-			}
-			open = open[:len(open)-1]
-		default:
-			return nil, ErrManifest
-		}
-		off += c.size
-	}
-	if len(open) != 0 || nsURI < 0 || appEnds != 1 {
-		return nil, ErrManifest
-	}
-
 	// Attribute names are found by resource ID, and the pool entry must agree.
 	attr := func(id uint32, label string) (uint32, error) {
 		for i, v := range ids {
@@ -155,9 +163,16 @@ func addAuthReturn(in []byte) ([]byte, error) {
 			return nil, err
 		}
 	}
+	var axLabel uint32
+	wantRename := opts.Rename != ""
+	if wantRename {
+		if axLabel, err = attr(resLabel, "label"); err != nil {
+			return nil, err
+		}
+	}
 
 	// str reuses an existing pool string when one has the same value.
-	all := strs
+	all := append([]string(nil), strs...)
 	str := func(s string) uint32 {
 		for i, v := range all {
 			if v == s {
@@ -167,6 +182,99 @@ func addAuthReturn(in []byte) ([]byte, error) {
 		all = append(all, s)
 		return uint32(len(all) - 1)
 	}
+
+	// Work on a mutable copy of the node chunks so optional attribute edits
+	// happen in-place without changing any chunk sizes or offsets.
+	nodesOff := mapOff + rm.size
+	nodes := append([]byte(nil), in[nodesOff:]...)
+
+	// Walk the nodes: the android namespace, strict nesting, optional label
+	// rewrites, and the one </application> that sits at depth 2 under <manifest>.
+	var open []string
+	nsURI, appEnd, appEnds := -1, -1, 0
+	renamedApp, renamedLauncher := 0, 0
+	for off := 0; off < len(nodes); {
+		c, err := chunkAt(nodes, off)
+		if err != nil || c.hdr != 16 || c.size < 24 {
+			return nil, ErrManifest
+		}
+		ref := int(le32(nodes, off+20)) // namespace URI, or element name
+		switch c.typ {
+		case axmlTypeNSBeg:
+			if ref < count && strs[ref] == axmlNSURI && nsURI < 0 {
+				nsURI = ref
+			}
+		case axmlTypeNSEnd:
+		case axmlTypeBeg:
+			if ref >= count {
+				return nil, ErrManifest
+			}
+			elem := strs[ref]
+			if wantRename {
+				if c.size < 36 {
+					return nil, ErrManifest
+				}
+				attrStart := int(binary.LittleEndian.Uint16(nodes[off+24:]))
+				attrSize := int(binary.LittleEndian.Uint16(nodes[off+26:]))
+				attrCount := int(binary.LittleEndian.Uint16(nodes[off+28:]))
+				if attrStart != 20 || attrSize != 20 || c.size != 36+20*attrCount {
+					return nil, ErrManifest
+				}
+				elemNameAttr := ""
+				if elem == "activity" && nsURI >= 0 {
+					for i := 0; i < attrCount; i++ {
+						a := off + 36 + 20*i
+						if int(le32(nodes, a)) == nsURI && le32(nodes, a+4) == ax[1] && nodes[a+15] == axmlValStr {
+							valIdx := int(le32(nodes, a+16))
+							if valIdx < len(all) {
+								elemNameAttr = all[valIdx]
+							}
+						}
+					}
+				}
+				for i := 0; i < attrCount; i++ {
+					a := off + 36 + 20*i
+					aNS := le32(nodes, a)
+					aName := le32(nodes, a+4)
+					if int(aName) >= count {
+						return nil, ErrManifest
+					}
+					if nsURI >= 0 && int(aNS) == nsURI && aName == axLabel {
+						if elem == "application" && len(open) == 1 && open[0] == "manifest" {
+							setAttrStr(nodes, a, str(opts.Rename))
+							renamedApp++
+						} else if elem == "activity" && len(open) == 2 && open[1] == "application" && elemNameAttr == launcherActivity {
+							setAttrStr(nodes, a, str(opts.Rename))
+							renamedLauncher++
+						}
+					}
+				}
+			}
+			open = append(open, elem)
+		case axmlTypeEnd:
+			if ref >= count || len(open) == 0 || open[len(open)-1] != strs[ref] {
+				return nil, ErrManifest
+			}
+			if strs[ref] == "application" {
+				appEnds++
+				if len(open) != 2 || open[0] != "manifest" {
+					return nil, ErrManifest
+				}
+				appEnd = off
+			}
+			open = open[:len(open)-1]
+		default:
+			return nil, ErrManifest
+		}
+		off += c.size
+	}
+	if len(open) != 0 || nsURI < 0 || appEnds != 1 {
+		return nil, ErrManifest
+	}
+	if wantRename && (renamedApp != 1 || renamedLauncher != 1) {
+		return nil, ErrManifest
+	}
+
 	ns := uint32(nsURI)
 	cls := str("dev.raspberry.AuthReturn")
 	var add []byte
@@ -214,11 +322,18 @@ func addAuthReturn(in []byte) ([]byte, error) {
 	out := make([]byte, 0, len(in)+len(add)+len(pool2))
 	out = append(out, in[:p]...)
 	out = append(out, pool2...)
-	out = append(out, in[poolEnd:appEnd]...) // resource map and nodes before </application>
+	out = append(out, in[poolEnd:nodesOff]...) // resource map
+	out = append(out, nodes[:appEnd]...)
 	out = append(out, add...)
-	out = append(out, in[appEnd:]...)
+	out = append(out, nodes[appEnd:]...)
 	binary.LittleEndian.PutUint32(out[4:], uint32(len(out)))
 	return out, nil
+}
+
+func setAttrStr(b []byte, attrOff int, strIdx uint32) {
+	binary.LittleEndian.PutUint32(b[attrOff+8:], strIdx)
+	b[attrOff+15] = axmlValStr
+	binary.LittleEndian.PutUint32(b[attrOff+16:], strIdx)
 }
 
 // axmlAttr is one attribute to emit. name is a pool index whose resource ID is

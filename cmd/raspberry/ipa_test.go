@@ -498,3 +498,21 @@ func appendCLIULEB(dst []byte, value uint64) []byte {
 	}
 	return append(dst, byte(value))
 }
+
+func TestIPAPatchRenameFlagValidation(t *testing.T) {
+	dir := tempDir(t)
+	outDir := filepath.Join(dir, "out")
+	for _, bad := range []string{"   ", "bad\nname", strings.Repeat("a", 81)} {
+		var out, errb bytes.Buffer
+		code := run([]string{
+			"ipa", "patch",
+			"--ipa", filepath.Join(dir, "in.ipa"),
+			"--endpoint", "cherry.example.org",
+			"--out", outDir,
+			"--rename", bad,
+		}, &out, &errb)
+		if code != 2 || !strings.Contains(errb.String(), "--rename") {
+			t.Fatalf("bad rename %q: code=%d stderr=%q", bad, code, errb.String())
+		}
+	}
+}

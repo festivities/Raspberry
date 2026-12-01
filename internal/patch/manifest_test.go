@@ -486,3 +486,145 @@ func TestAddAuthReturnRealManifest(t *testing.T) {
 	}
 	checkAuthReturn(t, in, out)
 }
+
+func TestValidateRename(t *testing.T) {
+	for _, ok := range []string{"", "Cherry PLAY", "LINE プレイ", "Cherry ✨"} {
+		if err := ValidateRename(ok); err != nil {
+			t.Fatalf("ValidateRename(%q) unexpected err: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"   ", "\t", "bad\nname", "bad\x00name", "bad\x7fname", strings.Repeat("a", 81)} {
+		if err := ValidateRename(bad); err == nil {
+			t.Fatalf("ValidateRename(%q) accepted invalid name", bad)
+		}
+	}
+}
+
+func synthRenameManifest() []byte {
+	strs := []string{
+		"theme", "label", "name", "exported", "scheme", "host",
+		axmlNSURI, "android", "manifest", "application", "activity",
+		"jp.naver.lineplay.android.LineplayApplication",
+		launcherActivity,
+	}
+	ids := []uint32{resTheme, resLabel, resName, resExported, resScheme, resHost}
+	const (
+		iLabel = 1
+		iName  = 2
+		iNSURI = 6
+		iNS    = 7
+	)
+	var nodes []byte
+	nodes = appendNS(nodes, axmlTypeNSBeg, iNS, iNSURI)
+	nodes = appendStart(nodes, axmlNone, 8, nil)
+	nodes = appendStart(nodes, iNSURI, 9, []axmlAttr{
+		{iLabel, axmlNone, axmlValRef, 0x7f120020},
+		strAttr(iName, 11),
+	})
+	nodes = appendStart(nodes, iNSURI, 10, []axmlAttr{
+		{iLabel, axmlNone, axmlValRef, 0x7f120020},
+		strAttr(iName, 12),
+	})
+	nodes = appendEnd(nodes, 10)
+	nodes = appendEnd(nodes, 9)
+	nodes = appendEnd(nodes, 8)
+	nodes = appendNS(nodes, axmlTypeNSEnd, iNS, iNSURI)
+
+	var rmap []byte
+	rmap = binary.LittleEndian.AppendUint16(rmap, axmlTypeResMap)
+	rmap = binary.LittleEndian.AppendUint16(rmap, 8)
+	rmap = binary.LittleEndian.AppendUint32(rmap, uint32(8+4*len(ids)))
+	for _, id := range ids {
+		rmap = binary.LittleEndian.AppendUint32(rmap, id)
+	}
+	body := append(append(poolBytes(strs, axmlFlagSort), rmap...), nodes...)
+	file := binary.LittleEndian.AppendUint16(nil, axmlTypeXML)
+	file = binary.LittleEndian.AppendUint16(file, 8)
+	file = binary.LittleEndian.AppendUint32(file, uint32(8+len(body)))
+	return append(file, body...)
+}
+
+func TestPatchManifestRenameSynthetic(t *testing.T) {
+	in := synthRenameManifest()
+	out, err := patchManifest(in, ManifestOptions{Rename: "Cherry PLAY"})
+	if err != nil {
+		t.Fatalf("patchManifest: %v", err)
+	}
+	d, err := decodeAXML(out)
+	if err != nil {
+		t.Fatalf("decodeAXML: %v", err)
+	}
+	findAttr := func(e *tElem, attrName string) (tAttr, bool) {
+		for _, a := range e.attrs {
+			if d.str(a.name) == attrName {
+				return a, true
+			}
+		}
+		return tAttr{}, false
+	}
+	app := child(d.root, "application")
+	if a, ok := findAttr(app, "label"); !ok || a.typ != axmlValStr || d.str(a.data) != "Cherry PLAY" {
+		t.Fatalf("application label = %+v (%q)", a, d.str(a.data))
+	}
+	gw := child(app, "activity")
+	if a, ok := findAttr(gw, "label"); !ok || a.typ != axmlValStr || d.str(a.data) != "Cherry PLAY" {
+		t.Fatalf("GateWay label = %+v (%q)", a, d.str(a.data))
+	}
+	act := app.kids[len(app.kids)-1]
+	if got := d.describe(act, ""); got != wantAuthActivity {
+		t.Fatalf("new activity:\n%s\nwant:\n%s", got, wantAuthActivity)
+	}
+}
+
+func TestPatchManifestRealManifestRename(t *testing.T) {
+	path := filepath.Join(os.TempDir(), "opencode", "raspberry", "authreturn-20261121", "AndroidManifest.xml")
+	in, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		t.Skipf("private stock manifest not present at %s", path)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := PatchManifest(in, ManifestOptions{Rename: "Cherry PLAY"})
+	if err != nil {
+		t.Fatalf("PatchManifest real: %v", err)
+	}
+	d, err := decodeAXML(out)
+	if err != nil {
+		t.Fatalf("decodeAXML real: %v", err)
+	}
+	app := child(d.root, "application")
+	if app == nil {
+		t.Fatal("missing application")
+	}
+	appLabeled := false
+	for _, a := range app.attrs {
+		if d.str(a.name) == "label" && a.typ == axmlValStr && d.str(a.data) == "Cherry PLAY" {
+			appLabeled = true
+		}
+	}
+	if !appLabeled {
+		t.Fatal("real application label not renamed")
+	}
+	gwLabeled := false
+	for _, k := range app.kids {
+		if k.name != "activity" {
+			continue
+		}
+		var name, label string
+		for _, a := range k.attrs {
+			if d.str(a.name) == "name" && a.typ == axmlValStr {
+				name = d.str(a.data)
+			}
+			if d.str(a.name) == "label" && a.typ == axmlValStr {
+				label = d.str(a.data)
+			}
+		}
+		if name == launcherActivity && label == "Cherry PLAY" {
+			gwLabeled = true
+		}
+	}
+	if !gwLabeled {
+		t.Fatal("real GateWay label not renamed")
+	}
+}

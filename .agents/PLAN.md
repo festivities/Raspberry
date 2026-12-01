@@ -23,6 +23,10 @@
    - Added fixed stage log lines in `native/hook.c` (`install_slots`) without weakening any check so a future BlueStacks `logcat` pinpoints any remaining 32-bit startup rejection.
 4. **Prefer Custom Tabs-capable browser on Android (`dev.raspberry.core.BrowserPicker`, `Raspberry.openBrowser`):**
    - Prefers the user's default browser if it exposes `CustomTabsService`, otherwise prefers Chrome or another known Custom Tabs browser, else first Custom Tabs browser, else stock `CustomTabsIntent` / `ACTION_VIEW` fallback. Host tests in `CoreTest.browserPicker()`.
+5. **Optional `--rename <name>` flag on both `raspberry patch` and `raspberry ipa patch`:**
+   - Keeps stock package/bundle IDs (`jp.naver.lineplay.android` / `jp.naver.lineplay`) intact for in-place upgrades; no `--version` or `--bundle-id` flags (dropped by user decision).
+   - Android (`internal/patch/manifest.go::PatchManifest`): rewrites `android:label` on `<application>` and `GateWay` to a direct string-pool entry (all locales updated without editing `resources.arsc`). Verified via synthetic + real-manifest unit tests, `aapt2 dump badging`, and in-place install/launch on AVD `Raspberry` (then restored to un-renamed `prod-signed`).
+   - iOS (`internal/ipa/identity.go`): updates `CFBundleDisplayName` + `CFBundleName` in `Info.plist` and decodes/updates `CFBundleDisplayName` in all 6 binary-plist `*.lproj/InfoPlist.strings` (`Base`, `en`, `ja`, `ko`, `th`, `zh-Hant`) into deterministic XML plists while preserving all `NS*UsageDescription` strings. Verified via real-baseline `BuildPackageWithOptions` test (`RetainedRaw == 3142`, byte-identical A/B).
 
 ### Verification
 - **Host/build [V]:** `scripts/build-native.ps1` (both ABIs `-Wall -Werror` + all 5 native host tests), `android/host-test.ps1`, `scripts/build-dex.ps1`, `scripts/build-dexpatch.ps1`, `scripts/gate.ps1`, uncached `go test -race -count=1 ./...` (all 9 packages), arm64 clang `-Wall -Wextra -Werror -fsyntax-only` on `ios/RBMapRecovery.c`, `llvm-objdump` disassembly of patched ARM64/ARMv7 sites and iOS `MpManager::LoadWorld`/`MsgProc` thunk, and `git diff --check` all pass.
@@ -30,7 +34,7 @@
 - **Not yet runtime-verified:** iOS runtime dylib build & physical-device test on macOS (timeout + corrupt `.mworldpack` recovery), rooted Android device (`[AA-004]`), live corrupt-pack Square re-download trigger on device, BlueStacks 5 `Nougat32` (`armeabi-v7a`) with guest `logcat`, and Custom Tabs browser override with a WebView-only default browser.
 
 ### Private scratch (never stage)
-- `%TEMP%\opencode\raspberry\session-20261202\`: `raspberry.exe`, `dist-artifacts\`, `dist-{a,b}\raspberry-lineplay-10.1.0.0.apk`, read-only extracted stock `lib_{arm64-v8a,armeabi-v7a}_libgame.so`. No IDA database remains open or present.
+- `%TEMP%\opencode\raspberry\session-20261202\`: `raspberry.exe`, `dist-artifacts\`, `dist-{a,b}\raspberry-lineplay-10.1.0.0.apk`, `prod-signed\raspberry-lineplay-10.1.0.0.apk`, `linereplay-{a,b}\raspberry-lineplay-10.1.0.0.apk` (`--rename "LINE REPLAY"`, 66,813,985 B, SHA-256 `8d587afa9ad4df599c530e925ae9ae30a5d54658e28bfa755d2c54d4ebc13ea1`, signer `80a0db2a…`, byte-identical A/B; vs `prod-signed`, only `AndroidManifest.xml` + `META-INF/*` differ), read-only extracted stock `lib_{arm64-v8a,armeabi-v7a}_libgame.so`. No IDA database remains open or present.
 
 ## Prior handoff — 2026-11-29 (QoL shop page bar; accepted 2026-12-02) [S + host/package + V AVD + user-verified iOS]
 

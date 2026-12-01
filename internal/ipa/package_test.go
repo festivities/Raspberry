@@ -58,18 +58,18 @@ func TestAssembleArchiveDeterministicAndPreservesRetainedRawMembers(t *testing.T
 		t.Fatalf("canonical endpoint=%s, want %s", canonicalEndpoint, wantCanonical)
 	}
 
-	pkgA, err := assembleArchive(source, patchedMain, dylib, canonicalEndpoint, nil)
+	pkgA, err := assembleArchive(source, patchedMain, dylib, canonicalEndpoint, nil, IdentityOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkgB, err := assembleArchive(source, patchedMain, dylib, canonicalEndpoint, nil)
+	pkgB, err := assembleArchive(source, patchedMain, dylib, canonicalEndpoint, nil, IdentityOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(pkgA, pkgB) {
 		t.Fatal("independent in-memory package builds differ")
 	}
-	retained, err := verifyPackage(source, pkgA, patchedMain, dylib, canonicalEndpoint, nil)
+	retained, err := verifyPackage(source, pkgA, patchedMain, dylib, canonicalEndpoint, nil, IdentityOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,17 +79,17 @@ func TestAssembleArchiveDeterministicAndPreservesRetainedRawMembers(t *testing.T
 
 	// Optional QoL list: one extra member, verified exactly, refused when unexpected or missing.
 	qolList := qol.Asset(qol.Known)
-	withQoL, err := assembleArchive(source, patchedMain, dylib, canonicalEndpoint, qolList)
+	withQoL, err := assembleArchive(source, patchedMain, dylib, canonicalEndpoint, qolList, IdentityOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := verifyPackage(source, withQoL, patchedMain, dylib, canonicalEndpoint, qolList); err != nil {
+	if _, err := verifyPackage(source, withQoL, patchedMain, dylib, canonicalEndpoint, qolList, IdentityOptions{}); err != nil {
 		t.Fatalf("QoL package rejected: %v", err)
 	}
-	if _, err := verifyPackage(source, withQoL, patchedMain, dylib, canonicalEndpoint, nil); err == nil {
+	if _, err := verifyPackage(source, withQoL, patchedMain, dylib, canonicalEndpoint, nil, IdentityOptions{}); err == nil {
 		t.Fatal("unrequested QoL member accepted")
 	}
-	if _, err := verifyPackage(source, pkgA, patchedMain, dylib, canonicalEndpoint, qolList); err == nil {
+	if _, err := verifyPackage(source, pkgA, patchedMain, dylib, canonicalEndpoint, qolList, IdentityOptions{}); err == nil {
 		t.Fatal("missing QoL member accepted")
 	}
 	if err := validateQoLList(qolList); err != nil {
