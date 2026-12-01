@@ -747,10 +747,15 @@ func TestValidateMainWriteWindowsForFullPatch(t *testing.T) {
 		0x1ac1904,
 		0x1ac1928,
 		0x1438000,
+		int(mapTimeoutRVA),
 	}
 	for _, off := range approvedOffsets {
 		if off == 0x1438000 {
 			binary.LittleEndian.PutUint32(patched[off:], curlSNIGatePatchedWord)
+			continue
+		}
+		if off == int(mapTimeoutRVA) {
+			binary.LittleEndian.PutUint32(patched[off:], mapTimeoutPatchedWord)
 			continue
 		}
 		if off == 0x53af68 {
@@ -776,6 +781,8 @@ func TestValidateMainWriteWindowsForFullPatch(t *testing.T) {
 		missingOne := append([]byte(nil), patched...)
 		if omitOff == 0x1438000 {
 			copy(missingOne[0x1438000:0x1438004], orig[0x1438000:0x1438004])
+		} else if omitOff == int(mapTimeoutRVA) {
+			copy(missingOne[mapTimeoutRVA:mapTimeoutRVA+4], orig[mapTimeoutRVA:mapTimeoutRVA+4])
 		} else if omitOff == 0x53af68 {
 			copy(missingOne[0x53af68:0x53af6c], orig[0x53af68:0x53af6c])
 		} else if omitOff == int(gdprLoginReadyCallsiteRVA) {
@@ -800,6 +807,13 @@ func TestValidateMainWriteWindowsForFullPatch(t *testing.T) {
 	binary.LittleEndian.PutUint32(badSNIWord[0x1438000:], curlSNIGatePatchedWord+1)
 	if err := validateMainWriteWindows(orig, badSNIWord); err == nil {
 		t.Fatal("wrong curl SNI gate word was accepted")
+	}
+
+	// A wrong map timeout word must fail.
+	badTimeoutWord := append([]byte(nil), patched...)
+	binary.LittleEndian.PutUint32(badTimeoutWord[mapTimeoutRVA:], mapTimeoutOrigWord)
+	if err := validateMainWriteWindows(orig, badTimeoutWord); err == nil {
+		t.Fatal("wrong map timeout word was accepted")
 	}
 
 	// Mutating outside approved windows must fail.

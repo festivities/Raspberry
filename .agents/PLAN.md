@@ -1,6 +1,38 @@
 # Raspberry — Plan (PLAN.md)
 
-## HANDOFF INITIATED — 2026-11-29 (QoL shop page bar) [S + host/package + V AVD + user-verified iOS]
+## Active slice — 2026-12-02 (Android rooted AirArmor, Android+iOS Square map timeout & corrupt-pack recovery, BlueStacks 5 ARMv7 fix, Android Custom Tabs preference) [S + host/package + V AVD Garden]
+
+**HANDOFF ACCEPTED (2026-12-02):** Verified `main` and `origin/main` at `86f65ff` (following `81a3964` `shop-scrollbar`) with clean working tree before starting.
+
+### Completed in this slice (committed for macOS iPhone 15 Pro Max test)
+1. **Permit rooted Android devices (Cherry CONTRACT §10 2026-12-02 owner decision):**
+   - `patches/libgame-arm64.tbl`: `0x2f9801f` `00 → f8` (AirArmor state `4` jump-table byte) + guard windows.
+   - `patches/libgame-armv7.tbl`: `0x13dc502` `39 → 11` (`MOVWLS R3, #0x339 → #0x311`, clearing both state 4 and state 6 bits; verified by Thumb-2 disassembly).
+   - `internal/patch/guest_autoentry_table_test.go::TestAirArmorStateModel` checks states 1..10 on both ABIs (only states 4 and 6 become normal; 1, 5, 9, 10 stay abnormal; `libm0vie.so` untouched).
+2. **Fix `"Square map file not found."` (string 9117) on Android (arm64 + ARMv7) and iOS (arm64):**
+   - **Part 1 (timeout `5.0 s → 30.0 s` in `NaLogicWorldMap::Update`):**
+     - Android arm64 `0x18d7814` (`FMOV S1, #5.0 → #30.0`), ARMv7 `0x10b55cc` (`VMOV.F32 S15, #5.0 → #30.0`), verified by `TestSquareMapTimeoutDecoded` and `llvm-objdump`.
+     - iOS arm64 RVA `0xe32fbc` (`FMOV S1, #5.0 → #30.0`) in `internal/ipa/map_timeout.go`, wired into `internal/ipa/{patch,package}.go`, verified against the real locked iOS executable (`TestMapTimeoutRealBaseline`, `TestPatchMainExecutableRealBaselineIPAInMemory`).
+   - **Part 2 (self-heal corrupt/missing `.mworldpack` on immediate load failure):**
+     - Shared C11 core `native/map_recovery.{h,c}` + host tests `native/map_recovery_test.c`.
+     - Android RELRO hooks (`native/map_recovery_android.c`, wired via `hook.c`/`jni.c`/`Raspberry.afterGameLoad`, non-fatal) and iOS `__DATA,__const` vtable hooks (`ios/RBMapRecovery.{h,c}`, wired via `ios/RBRaspberryRuntime.m` + `scripts/build-ios-runtime.sh`, non-fatal).
+     - Hooks `MpManager::LoadWorld` (`/world/` base path only, immediate `false`) and `NaWorldManager::MsgProc` `SbListener` thunk (`SbMessage` `12228` / error `12328`). Deletes `<writable>/world/<stem>.mworldpack`, removes only that entry from `<writable>/version/animation_*.ini`, and deletes `<writable>/version/animationlastversion.ini` so the next launch re-downloads only that pack. Timeout failures (`12222`) do not trigger deletion; Garden/Circle packs untouched.
+3. **BlueStacks 5 (`Nougat32`) crash log audit & 32-bit `armeabi-v7a` fixes:**
+   - Audited `E:\Downloads\crashlogs\{BlueStacksUsers,Player}.txt` (host logs only, no Android `logcat`). Reporter runs BlueStacks 5 `Nougat32` (Android 7.1, 32-bit x86 + `libhoudini` running `armeabi-v7a`), exiting ~0.8–1.0 s after launch/auth return during native startup.
+   - Fixed `scripts/build-native.ps1` so `-Wl,-z,max-page-size=16384` applies only to `arm64-v8a`; `armeabi-v7a` now links with 4 KB alignment (`p_align=0x1000`) and `-Wl,--hash-style=both` (`DT_HASH` + `DT_GNU_HASH`), verified with `llvm-readelf`.
+   - Added fixed stage log lines in `native/hook.c` (`install_slots`) without weakening any check so a future BlueStacks `logcat` pinpoints any remaining 32-bit startup rejection.
+4. **Prefer Custom Tabs-capable browser on Android (`dev.raspberry.core.BrowserPicker`, `Raspberry.openBrowser`):**
+   - Prefers the user's default browser if it exposes `CustomTabsService`, otherwise prefers Chrome or another known Custom Tabs browser, else first Custom Tabs browser, else stock `CustomTabsIntent` / `ACTION_VIEW` fallback. Host tests in `CoreTest.browserPicker()`.
+
+### Verification
+- **Host/build [V]:** `scripts/build-native.ps1` (both ABIs `-Wall -Werror` + all 5 native host tests), `android/host-test.ps1`, `scripts/build-dex.ps1`, `scripts/build-dexpatch.ps1`, `scripts/gate.ps1`, uncached `go test -race -count=1 ./...` (all 9 packages), arm64 clang `-Wall -Wextra -Werror -fsyntax-only` on `ios/RBMapRecovery.c`, `llvm-objdump` disassembly of patched ARM64/ARMv7 sites and iOS `MpManager::LoadWorld`/`MsgProc` thunk, and `git diff --check` all pass.
+- **Package & AVD [V]:** Deterministic byte-identical distribution APK pair `%TEMP%\opencode\raspberry\session-20261202\dist-{a,b}\raspberry-lineplay-10.1.0.0.apk` (and `prod-signed\raspberry-lineplay-10.1.0.0.apk` signed with `prod.p12`: 66,813,985 B, SHA-256 `832d953fc1b18d0d23e7fb276decb8734f0c6b496f90cc52ac7b91fe03a22910`, signer `80a0db2a…`, `--qol all`). Against `qol2-b`, only `classes5.dex`, both `libgame.so`, both `libraspberry.so` and `META-INF/*` differ (5,183 entries). Installed in-place on AVD `Raspberry` (`emulator-5559`, app data preserved); startup logged `raspberry: reauth ok`, `raspberry: map-recovery ok`, `raspberry: qol shop-scrollbar ok` with zero crashes, and user confirmed loading to Garden.
+- **Not yet runtime-verified:** iOS runtime dylib build & physical-device test on macOS (timeout + corrupt `.mworldpack` recovery), rooted Android device (`[AA-004]`), live corrupt-pack Square re-download trigger on device, BlueStacks 5 `Nougat32` (`armeabi-v7a`) with guest `logcat`, and Custom Tabs browser override with a WebView-only default browser.
+
+### Private scratch (never stage)
+- `%TEMP%\opencode\raspberry\session-20261202\`: `raspberry.exe`, `dist-artifacts\`, `dist-{a,b}\raspberry-lineplay-10.1.0.0.apk`, read-only extracted stock `lib_{arm64-v8a,armeabi-v7a}_libgame.so`. No IDA database remains open or present.
+
+## Prior handoff — 2026-11-29 (QoL shop page bar; accepted 2026-12-02) [S + host/package + V AVD + user-verified iOS]
 
 **Resume here.** Read `.agents/{AGENTS,PLAN,CONTRACT,HISTORY}.md`, then [docs/qol.md](../docs/qol.md) for optional QoL patches; [docs/patches.md](../docs/patches.md) covers the mandatory compatibility patches. Verify `git log -1`, `git status --short --branch` and `git ls-remote origin refs/heads/main`, then append **HANDOFF ACCEPTED**. The feature is commit `81a3964` (pushed). The user asked for commit, push and a zero-context handoff of these context files; read Git for the actual handoff commit. No subagent, device task, capture or IDA lease is active. AVD Raspberry (`emulator-5559`) may still be running with build `qol2` installed, on the user's account in the Garden; it was left as is. The 2026-11-28 chat-text handoff was accepted and moved to HISTORY.
 

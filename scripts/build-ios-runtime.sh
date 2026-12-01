@@ -24,6 +24,8 @@ sdk=$(xcrun --sdk iphoneos --show-sdk-path) || fail 'iPhoneOS SDK not found'
 c_sources=(
     "$root/native/endpoint.c"
     "$root/ios/RBSocketRouter.c"
+    "$root/native/map_recovery.c"
+    "$root/ios/RBMapRecovery.c"
     "$root/native/qol_scrollbar.c"
     "$root/ios/RBQoLShopScrollBar.c"
 )
@@ -117,6 +119,20 @@ xcrun --sdk iphoneos clang \
     -target arm64-apple-ios15.0 -isysroot "$sdk" \
     -std=c11 -Wall -Wextra -Werror -fvisibility=hidden \
     -I"$root/native" \
+    -c "$root/native/map_recovery.c" \
+    -o "$tmp/map-recovery-ios15.o" || fail 'compile map_recovery.c failed'
+
+xcrun --sdk iphoneos clang \
+    -target arm64-apple-ios15.0 -isysroot "$sdk" \
+    -std=c11 -Wall -Wextra -Werror -fvisibility=hidden \
+    -I"$root/ios" -I"$root/native" \
+    -c "$root/ios/RBMapRecovery.c" \
+    -o "$tmp/map-recovery-glue-ios15.o" || fail 'compile RBMapRecovery.c failed'
+
+xcrun --sdk iphoneos clang \
+    -target arm64-apple-ios15.0 -isysroot "$sdk" \
+    -std=c11 -Wall -Wextra -Werror -fvisibility=hidden \
+    -I"$root/native" \
     -c "$root/native/qol_scrollbar.c" \
     -o "$tmp/qol-scrollbar-ios15.o" || fail 'compile qol_scrollbar.c failed'
 
@@ -134,6 +150,8 @@ xcrun --sdk iphoneos clang -dynamiclib \
     "${objc_sources[@]}" \
     "$tmp/socket-router-ios15.o" \
     "$tmp/endpoint-ios15.o" \
+    "$tmp/map-recovery-ios15.o" \
+    "$tmp/map-recovery-glue-ios15.o" \
     "$tmp/qol-scrollbar-ios15.o" \
     "$tmp/qol-shop-scrollbar-ios15.o" \
     -framework Foundation -framework CoreFoundation -framework CoreGraphics -framework UIKit \

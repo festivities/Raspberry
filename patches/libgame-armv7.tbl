@@ -1,4 +1,4 @@
-# AirArmor state 6, no-cookie scene-ready guest auto-entry, and re-auth hook trampolines.
+# AirArmor state 4/6, Square map-load timeout, no-cookie scene-ready guest auto-entry, and re-auth hook trampolines.
 # Tail replacement invokes createGuestAccount (now a Slot 2 trampoline); it does not retarget provider LD_GUEST/tag 17.
 # Cookie and restore windows guard the existing relaunch path and frame recovery.
 # Offsets are uncompressed ELF file offsets, not APK zip offsets.
@@ -10,6 +10,11 @@ window 0x74 01000000000000000000000000000000
 edit 0x84 74060802 00070802 PHDR[2].p_filesz to 0x2080700
 edit 0x88 74060802 00070802 PHDR[2].p_memsz to 0x2080700
 window 0x8c 0500000000100000
+
+# NaLogicWorldMap::Update (0x10b5564) Square map-load timeout: VMOV.F32 S15, #5.0 -> #30.0.
+window 0x10b55be 94f8843093b1d4ed207a38ee278a
+edit 0x10b55cc f1ee047a f3ee0e7a NaLogicWorldMap::Update map-load timeout 5.0s -> 30.0s
+window 0x10b55d0 84ed208ab4eee78af1ee10fa05dd
 
 # NaDispatcherCommon::ReqAccessTokenForGuest (0x11fd8d8) -> RX slack 0x2080690 -> Slot 0 (0x24b4400).
 window 0x11fd8d0 f613cb00af22cb00
@@ -27,9 +32,9 @@ edit 0x2080674 000000000000000000000000000000000000000000000000 43f6845cc0f2430c
 edit 0x12655cc 98b500af074b7b441b681c68d7f29cf3d7f2 4ef6306cc0f2241cfc44dcf800c0604700de NaStandAloneLoginPopup::createGuestAccount Slot 2 trampoline
 window 0x12655de 86f501462046bd46bde8984098f775b9
 
-# Existing SetEndLoading guest auto-entry and AirArmor state-6 edits.
+# Existing SetEndLoading guest auto-entry and AirArmor state-4/6 edits.
 window 0x127a848 08b3
 window 0x127a926 20460121bd46bde8b040
 edit 0x127a930 e9f792bc eaf74cbe no-cookie non-COPPA SetEndLoading tail to createGuestAccount (popup tag 13)
 window 0x13dc500 40f23933
-edit 0x13dc502 39 19 state-6 MOVW imm8
+edit 0x13dc502 39 11 state-4/6 MOVW imm8

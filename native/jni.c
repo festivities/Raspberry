@@ -155,6 +155,34 @@ out:
 }
 
 int rb_qol_install_shop_scrollbar(void);
+int rb_install_map_recovery(const char *files_dir);
+
+/* Non-fatal Square .mworldpack recovery; call only after installNative succeeded. */
+JNIEXPORT jboolean JNICALL Java_dev_raspberry_Raspberry_installMapRecovery(JNIEnv *env, jclass clazz,
+                                                                           jstring filesDir) {
+    const char *utf;
+    jsize nbytes;
+    jboolean ok = JNI_FALSE;
+    (void)clazz;
+    if (!env || !filesDir) {
+        return JNI_FALSE;
+    }
+    nbytes = (*env)->GetStringUTFLength(env, filesDir);
+    if ((*env)->ExceptionCheck(env) || nbytes <= 0 || nbytes >= 512) {
+        clear_exc(env);
+        return JNI_FALSE;
+    }
+    utf = (*env)->GetStringUTFChars(env, filesDir, NULL);
+    if (!utf) {
+        clear_exc(env);
+        return JNI_FALSE;
+    }
+    if (strlen(utf) == (size_t)nbytes && rb_install_map_recovery(utf) == 0) {
+        ok = JNI_TRUE;
+    }
+    (*env)->ReleaseStringUTFChars(env, filesDir, utf);
+    return ok;
+}
 
 /* Optional QoL patch; call only after installNative succeeded. */
 JNIEXPORT jboolean JNICALL Java_dev_raspberry_Raspberry_installQolShopScrollbar(JNIEnv *env, jclass clazz) {

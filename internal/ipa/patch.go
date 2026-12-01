@@ -503,6 +503,9 @@ func validateBaselineImage(data []byte) error {
 	if err := validateCurlSNIGate(data); err != nil {
 		return err
 	}
+	if err := validateMapTimeout(data); err != nil {
+		return err
+	}
 	if !allZero(data[patchLoaderCommandOff:patchFirstTextSection]) {
 		return errors.New("ipa: patch: baseline RX header slack is not zero")
 	}
@@ -867,6 +870,9 @@ func emitAllPatches(prepared []byte) ([]byte, error) {
 	if err := validateCurlSNIGate(prepared); err != nil {
 		return nil, err
 	}
+	if err := validateMapTimeout(prepared); err != nil {
+		return nil, err
+	}
 	if !allZero(prepared[patchLoaderHeaderEnd:patchFirstTextSection]) {
 		return nil, errors.New("ipa: patch: post-AddLoader RX gap is not zero")
 	}
@@ -1024,6 +1030,7 @@ func emitAllPatches(prepared []byte) ([]byte, error) {
 		binary.LittleEndian.PutUint32(out[branch.rva:], reauthBranchWords[i])
 	}
 	binary.LittleEndian.PutUint32(out[curlSNIGateRVA:], curlSNIGatePatchedWord)
+	binary.LittleEndian.PutUint32(out[mapTimeoutRVA:], mapTimeoutPatchedWord)
 
 	if err := verifyPatchOnlyDelta(prepared, out); err != nil {
 		return nil, err
@@ -1133,6 +1140,9 @@ func verifyDecodedInstructions(before, after []byte) error {
 		return err
 	}
 	if err := verifyCurlSNIPatch(before, after); err != nil {
+		return err
+	}
+	if err := verifyMapTimeoutPatch(before, after); err != nil {
 		return err
 	}
 	return nil
@@ -1798,6 +1808,7 @@ func patchCallsiteRanges() []byteRange {
 		{guestGenerateErrorTailRVA, guestGenerateErrorTailRVA + 4, "guest/generate error dialog tail"},
 		{gdprLoginReadyCallsiteRVA, gdprLoginReadyCallsiteRVA + 4, "case 10043 GDPR-ready login-ready BL"},
 		{curlSNIGateRVA, curlSNIGateRVA + 4, "curl SecureTransport SNI gate"},
+		{mapTimeoutRVA, mapTimeoutRVA + 4, "Square map-load timeout"},
 	}
 	for _, spec := range socketStubSpecs {
 		ranges = append(ranges, byteRange{spec.stubRVA, spec.stubRVA + 4, spec.name + " stub B"})

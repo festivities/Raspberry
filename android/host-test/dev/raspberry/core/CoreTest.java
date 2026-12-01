@@ -35,6 +35,7 @@ public final class CoreTest {
         exchangeBody();
         sessionCookie();
         reauthState();
+        browserPicker();
         if (fails != 0) {
             System.err.println("FAILED " + fails);
             System.exit(1);
@@ -824,6 +825,39 @@ public final class CoreTest {
 
     private static int onCallback(Attempt attempt, int gen, Callback callback, long now) {
         return attempt.onCallback(gen, callback, VERIFIER, now);
+    }
+
+    private static void browserPicker() {
+        check(BrowserPicker.pick(null, null) == null, "bp-null");
+        check(BrowserPicker.pick("com.android.chrome", new ArrayList<String>()) == null, "bp-empty");
+        check(BrowserPicker.pick("android", Arrays.asList(null, "", "  ", "android")) == null, "bp-invalid-only");
+
+        // Default browser supports Custom Tabs -> respect user's default (even if Chrome is also installed).
+        check("org.mozilla.firefox".equals(BrowserPicker.pick(
+                "org.mozilla.firefox",
+                Arrays.asList("com.android.chrome", "org.mozilla.firefox"))), "bp-respect-default");
+        check("com.custom.browser".equals(BrowserPicker.pick(
+                "com.custom.browser",
+                Arrays.asList("com.android.chrome", "com.custom.browser"))), "bp-respect-custom-default");
+
+        // Default is a WebView-only browser (not in Custom Tabs list) -> prefer Chrome over unknown CT browsers.
+        check("com.android.chrome".equals(BrowserPicker.pick(
+                "org.lineageos.jelly",
+                Arrays.asList("com.other.ct", "com.brave.browser", "com.android.chrome"))), "bp-prefer-chrome");
+        check("com.android.chrome".equals(BrowserPicker.pick(
+                "com.mmbox.xbrowser",
+                Arrays.asList("com.sec.android.app.sbrowser", "com.android.chrome"))), "bp-prefer-chrome-over-sbrowser");
+        check("com.sec.android.app.sbrowser".equals(BrowserPicker.pick(
+                "android",
+                Arrays.asList("com.other.ct", "org.mozilla.firefox", "com.sec.android.app.sbrowser"))), "bp-prefer-sbrowser");
+        check("org.mozilla.firefox".equals(BrowserPicker.pick(
+                null,
+                Arrays.asList("com.other.ct", "com.brave.browser", "org.mozilla.firefox"))), "bp-prefer-firefox");
+
+        // No well-known browser, but a Custom Tabs browser exists -> pick first valid CT browser.
+        check("com.other.ct".equals(BrowserPicker.pick(
+                "org.lineageos.jelly",
+                Arrays.asList("android", "", "com.other.ct", "com.second.ct"))), "bp-first-ct");
     }
 
     private static boolean allZero(byte[] bytes) {

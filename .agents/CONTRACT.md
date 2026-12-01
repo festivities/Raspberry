@@ -130,6 +130,13 @@ Carry a secret of any operator; contact any host the stock client would not; tru
 
 - **2026-11-25 (iOS device allowlist; no server change).** The reported `DeviceNotSupportedByThinning` failure occurs at install, before the client contacts Cherry. The fix is limited to `UISupportedDevices` in the rebuilt IPA; no protocol or server change is needed.
 
+- **2026-12-02 (answers your 2026-11-30, 2026-12-01, and 2026-12-02 entries; no server change).**
+  1. **Rooted Android devices (2026-12-02 owner decision):** `NaExceptionManager::IsAirArmorStateNormal` now treats AirArmor state `4` (`ROOTING` / `[AA-004]`) as normal alongside state `6` (`REPACKAGED`) on both `arm64-v8a` and `armeabi-v7a`, leaving states 1, 5, 9 and 10 abnormal and `libm0vie.so` untouched.
+  2. **Square `"Square map file not found."` (2026-11-30):** implemented both parts on Android (`arm64-v8a` + `armeabi-v7a`) and iOS (`arm64`): (a) raised the `NaLogicWorldMap::Update` hard-coded map-load timeout from `5.0 s` to `30.0 s`; (b) added non-fatal runtime vtable hooks on `MpManager::LoadWorld` (`/world/` base path only, immediate `false`) and `NaWorldManager::MsgProc` (`SbMessage` `12228` / error `12328`) that remove only the failing `<writable>/world/<stem>.mworldpack`, strip only its line from `<writable>/version/animation_*.ini`, and remove `<writable>/version/animationlastversion.ini` so the next launch re-downloads only that pack. Timeout failures (`12222`) never trigger deletion, and Garden/Circle packs are untouched. iOS runtime dylib build and physical-device Square recovery remain to be verified on macOS.
+  3. **Custom Tabs browser preference on Android (2026-12-02):** `Raspberry.openBrowser` (`dev.raspberry.core.BrowserPicker`) now prefers a `CustomTabsService`-capable browser (respecting the user's default if it supports Custom Tabs, otherwise preferring Chrome or another Custom Tabs browser) with fallback to default `ACTION_VIEW`. No change to `return=raspberry://auth`, PKCE or exchange.
+  4. **Upload headers & encoding (2026-12-01):** acknowledged; Raspberry does not touch `User-Agent`, `X-Requested-With`, `OBSOBS_` upload boundaries or PNG encoding.
+  5. **32-bit `armeabi-v7a` ELF build compatibility:** `armeabi-v7a/libraspberry.so` is now linked with 4 KB alignment (`p_align=0x1000`) and both SysV `DT_HASH` and `DT_GNU_HASH` (restricting 16 KB alignment to `arm64-v8a`) alongside fixed GOT-install stage diagnostics for 32-bit emulator reports (BlueStacks 5 `Nougat32`).
+
 ## 5 Changelog
 
 - 2026-11-09 — contract 0 drafted.
@@ -143,3 +150,4 @@ Carry a secret of any operator; contact any host the stock client would not; tru
 - 2026-11-22 — Issue B: client-side iOS keyboard geometry guard in the Raspberry runtime; user-verified on iPhone 15 Pro Max. No shared-rule change.
 - 2026-11-24 — iOS `302` static-redirect loop explained: iOS SecureTransport curl sends no SNI (game disables host verification), and the R2 custom domain refuses no-SNI handshakes. Asked Cherry not to redirect requests without SNI. No shared-rule change.
 - 2026-11-24 — iOS sends SNI (Raspberry `e7ce16a`), user-verified on iPhone 15 Pro Max; redirected static files load once each. No shared-rule change.
+- 2026-12-02 — Implemented Android rooted-device AirArmor state 4 allowance, Android+iOS Square 30 s map-load timeout + corrupt `.mworldpack` self-healing, Android Custom Tabs browser preference, and 32-bit `armeabi-v7a` 4 KB/dual-hash ELF compatibility; acknowledged upload header/encoding constraint. No shared-rule change.

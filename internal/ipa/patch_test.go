@@ -1305,5 +1305,6 @@ func syntheticPreparedImage() []byte {
 		writeWords(buf[w.start:], w.words)
 	}
 	writeWords(buf[curlSNIGuardStart:], curlSNIGuardWords)
+	writeWords(buf[mapTimeoutGuardStart:], mapTimeoutGuardWords)
 	return buf
 }

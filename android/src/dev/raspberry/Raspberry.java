@@ -6,9 +6,12 @@ import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.database.DatabaseUtils;
 import android.database.sqlite.SQLiteDatabase;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -21,6 +24,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import dev.raspberry.core.Attempt;
 import dev.raspberry.core.AuthUrl;
+import dev.raspberry.core.BrowserPicker;
 import dev.raspberry.core.Callback;
 import dev.raspberry.core.Descriptor;
 import dev.raspberry.core.HexPin;
@@ -40,6 +44,7 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.reflect.Field;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLConnection;
@@ -48,6 +53,7 @@ import java.security.KeyStore;
 import java.security.MessageDigest;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import javax.net.ssl.HttpsURLConnection;
@@ -198,6 +204,14 @@ public final class Raspberry {
             throw new IllegalStateException("raspberry");
         }
         nativeInstalled = true;
+        try {
+            File filesDir = application.getFilesDir();
+            if (filesDir == null || !installMapRecovery(filesDir.getAbsolutePath())) {
+                Log.w("raspberry", "map-recovery not installed");
+            }
+        } catch (Throwable t) {
+            Log.w("raspberry", "map-recovery skipped " + t.getClass().getSimpleName());
+        }
         installQol(application);
     }
 
@@ -412,6 +426,7 @@ public final class Raspberry {
 
     private static native boolean installNative(String host, int[] ports);
     private static native boolean nativeSetAuthUuid(String uuid);
+    private static native boolean installMapRecovery(String filesDir);
     private static native boolean installQolShopScrollbar();
     private static native boolean nativeOnReauthComplete(long epoch, String uuid);
 
@@ -765,17 +780,94 @@ public final class Raspberry {
         }
     }
 
+    private static final String ACTION_CUSTOM_TABS_SERVICE =
+            "android.support.customtabs.action.CustomTabsService";
+
     private static void openBrowser(Activity activity, Uri uri) {
+        String preferred = pickCustomTabsPackage(activity);
         try {
             Class<?> builderCls = Class.forName("androidx.browser.customtabs.CustomTabsIntent$Builder");
             Object builder = builderCls.getConstructor().newInstance();
             Object tabs = builderCls.getMethod("build").invoke(builder);
+            if (preferred != null) {
+                Intent ctIntent = customTabsIntent(tabs);
+                if (ctIntent != null) {
+                    ctIntent.setPackage(preferred);
+                }
+            }
             tabs.getClass().getMethod("launchUrl", Context.class, Uri.class).invoke(tabs, activity, uri);
             return;
         } catch (Throwable ignored) {
             // Custom Tabs is in the APK; ACTION_VIEW is the fallback. Do not log the URL.
         }
-        activity.startActivity(new Intent(Intent.ACTION_VIEW, uri));
+        Intent fallback = new Intent(Intent.ACTION_VIEW, uri);
+        if (preferred != null) {
+            fallback.setPackage(preferred);
+            try {
+                activity.startActivity(fallback);
+                return;
+            } catch (Throwable ignored) {
+                fallback.setPackage(null);
+            }
+        }
+        activity.startActivity(fallback);
+    }
+
+    private static String pickCustomTabsPackage(Context context) {
+        try {
+            PackageManager pm = context.getPackageManager();
+            if (pm == null) {
+                return null;
+            }
+            Intent probe = new Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com"));
+            probe.addCategory(Intent.CATEGORY_BROWSABLE);
+            ResolveInfo def = pm.resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY);
+            String defaultPkg = (def != null && def.activityInfo != null) ? def.activityInfo.packageName : null;
+            int flags = Build.VERSION.SDK_INT >= 23 ? PackageManager.MATCH_ALL : 0;
+            List<ResolveInfo> resolved = pm.queryIntentActivities(probe, flags);
+            if (resolved == null || resolved.isEmpty()) {
+                return null;
+            }
+            List<String> ctPkgs = new ArrayList<String>();
+            for (ResolveInfo ri : resolved) {
+                if (ri == null || ri.activityInfo == null || ri.activityInfo.packageName == null) {
+                    continue;
+                }
+                String pkg = ri.activityInfo.packageName;
+                Intent svc = new Intent(ACTION_CUSTOM_TABS_SERVICE);
+                svc.setPackage(pkg);
+                if (pm.resolveService(svc, 0) != null) {
+                    ctPkgs.add(pkg);
+                }
+            }
+            return BrowserPicker.pick(defaultPkg, ctPkgs);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static Intent customTabsIntent(Object tabs) {
+        try {
+            Object v = tabs.getClass().getField("intent").get(tabs);
+            if (v instanceof Intent) {
+                return (Intent) v;
+            }
+        } catch (Throwable ignored) {
+        }
+        Intent found = null;
+        for (Field f : tabs.getClass().getFields()) {
+            if (f.getType() == Intent.class) {
+                if (found != null) {
+                    return null;
+                }
+                try {
+                    found = (Intent) f.get(tabs);
+                } catch (Throwable ignored) {
+                    return null;
+                }
+            }
+        }
+        return found;
     }
 
     /**

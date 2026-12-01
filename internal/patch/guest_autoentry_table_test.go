@@ -12,23 +12,112 @@ import (
 
 func TestGuestAutoEntryTables(t *testing.T) {
 	arm64 := mustLoad(t, "patches/libgame-arm64.tbl")
-	if len(arm64.Edits) != 9 || len(arm64.Windows) != 9 {
+	if len(arm64.Edits) != 11 || len(arm64.Windows) != 14 {
 		t.Fatalf("arm64 edits/windows = %d/%d", len(arm64.Edits), len(arm64.Windows))
 	}
 	assertTableEdit(t, arm64, 0x1ceef0c, "97e8fe17", "70f2fe17", "createGuestAccount")
+	assertTableEdit(t, arm64, 0x2f9801f, "00", "f8", "state-4")
 	assertTableEdit(t, arm64, 0x2f98021, "00", "f8", "state-6")
+	assertTableEdit(t, arm64, 0x18d7814, "0190221e", "01d0271e", "map-load timeout")
 	assertTableWindow(t, arm64, 0x1ceee3c, "20030034")
 	assertTableWindow(t, arm64, 0x1ceef00, "f35341a9f55b42a9fd7bc3a8")
+	assertTableWindow(t, arm64, 0x18d7808, "60f24239e000003460ba40bd")
+	assertTableWindow(t, arm64, 0x18d7818, "0029201e1020211e60ba00bd8c010054")
 
 	armv7 := mustLoad(t, "patches/libgame-armv7.tbl")
-	if len(armv7.Edits) != 9 || len(armv7.Windows) != 10 {
+	if len(armv7.Edits) != 10 || len(armv7.Windows) != 12 {
 		t.Fatalf("armv7 edits/windows = %d/%d", len(armv7.Edits), len(armv7.Windows))
 	}
 	assertTableEdit(t, armv7, 0x127a930, "e9f792bc", "eaf74cbe", "createGuestAccount")
-	assertTableEdit(t, armv7, 0x13dc502, "39", "19", "state-6")
+	assertTableEdit(t, armv7, 0x13dc502, "39", "11", "state-4/6")
+	assertTableEdit(t, armv7, 0x10b55cc, "f1ee047a", "f3ee0e7a", "map-load timeout")
 	assertTableWindow(t, armv7, 0x127a848, "08b3")
 	assertTableWindow(t, armv7, 0x127a926, "20460121bd46bde8b040")
 	assertTableWindow(t, armv7, 0x13dc500, "40f23933")
+	assertTableWindow(t, armv7, 0x10b55be, "94f8843093b1d4ed207a38ee278a")
+	assertTableWindow(t, armv7, 0x10b55d0, "84ed208ab4eee78af1ee10fa05dd")
+}
+
+func TestAirArmorStateModel(t *testing.T) {
+	// Abnormal before patch: {1, 4, 5, 6, 9, 10}.
+	// Abnormal after patch:  {1, 5, 9, 10}; states 4 (ROOTING) and 6 (REPACKAGED) are normal.
+	wantNormal := func(state int, patched bool) bool {
+		switch state {
+		case 1, 5, 9, 10:
+			return false
+		case 4, 6:
+			return patched
+		default:
+			return true
+		}
+	}
+
+	arm64 := mustLoad(t, "patches/libgame-arm64.tbl")
+	in64 := syntheticTableFixture(t, arm64)
+	sum64 := sha256.Sum256(in64)
+	arm64.SHA256 = hex.EncodeToString(sum64[:])
+	out64, err := Apply(in64, arm64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for state := 1; state <= 10; state++ {
+		off := 0x2f9801c + state - 1
+		if got := in64[off] == 0xf8; got != wantNormal(state, false) {
+			t.Fatalf("arm64 stock state %d normal=%v (byte=%#x)", state, got, in64[off])
+		}
+		if got := out64[off] == 0xf8; got != wantNormal(state, true) {
+			t.Fatalf("arm64 patched state %d normal=%v (byte=%#x)", state, got, out64[off])
+		}
+	}
+
+	armv7 := mustLoad(t, "patches/libgame-armv7.tbl")
+	in32 := syntheticTableFixture(t, armv7)
+	sum32 := sha256.Sum256(in32)
+	armv7.SHA256 = hex.EncodeToString(sum32[:])
+	out32, err := Apply(in32, armv7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	isMovT0, rd0, stockMask, ok0 := decodeThumbMovWT(in32[0x13dc500:0x13dc504])
+	isMovT1, rd1, patchedMask, ok1 := decodeThumbMovWT(out32[0x13dc500:0x13dc504])
+	if !ok0 || isMovT0 || rd0 != 3 || stockMask != 0x339 {
+		t.Fatalf("armv7 stock MOVW = (%v, movt=%v, r%d, %#x)", ok0, isMovT0, rd0, stockMask)
+	}
+	if !ok1 || isMovT1 || rd1 != 3 || patchedMask != 0x311 {
+		t.Fatalf("armv7 patched MOVW = (%v, movt=%v, r%d, %#x)", ok1, isMovT1, rd1, patchedMask)
+	}
+	for state := 1; state <= 10; state++ {
+		bit := uint16(1) << (state - 1)
+		if got := (stockMask & bit) == 0; got != wantNormal(state, false) {
+			t.Fatalf("armv7 stock state %d normal=%v", state, got)
+		}
+		if got := (patchedMask & bit) == 0; got != wantNormal(state, true) {
+			t.Fatalf("armv7 patched state %d normal=%v", state, got)
+		}
+	}
+}
+
+func TestSquareMapTimeoutDecoded(t *testing.T) {
+	// VFP 8-bit float immediate expansion: imm8 0x14 = 5.0, 0x3e = 30.0.
+	arm64 := findTableEdit(t, mustLoad(t, "patches/libgame-arm64.tbl"), 0x18d7814)
+	if got := binary.LittleEndian.Uint32(arm64.Expected); got != 0x1e229001 {
+		t.Fatalf("arm64 expected FMOV = %#08x", got)
+	}
+	if got := binary.LittleEndian.Uint32(arm64.Replacement); got != 0x1e27d001 {
+		t.Fatalf("arm64 replacement FMOV = %#08x", got)
+	}
+
+	armv7 := findTableEdit(t, mustLoad(t, "patches/libgame-armv7.tbl"), 0x10b55cc)
+	hw1Orig := binary.LittleEndian.Uint16(armv7.Expected[:2])
+	hw2Orig := binary.LittleEndian.Uint16(armv7.Expected[2:])
+	hw1New := binary.LittleEndian.Uint16(armv7.Replacement[:2])
+	hw2New := binary.LittleEndian.Uint16(armv7.Replacement[2:])
+	if hw1Orig != 0xeef1 || hw2Orig != 0x7a04 {
+		t.Fatalf("armv7 expected VMOV.F32 = %04x %04x, want eef1 7a04 (s15, #5.0)", hw1Orig, hw2Orig)
+	}
+	if hw1New != 0xeef3 || hw2New != 0x7a0e {
+		t.Fatalf("armv7 replacement VMOV.F32 = %04x %04x, want eef3 7a0e (s15, #30.0)", hw1New, hw2New)
+	}
 }
 
 func TestGuestAutoEntryBranchTargets(t *testing.T) {

@@ -12,20 +12,20 @@ The combined build replaces `classes3.dex` and both `libgame.so` entries, and ad
 
 Re-signing removes obsolete upstream JAR/APK signatures and replaces them with the operator's signatures. `apksigner` also removes the original `stamp-cert-sha256` source-stamp digest; it cannot attest to this new package. ZIP headers/timestamps and alignment are normalized, while retained compressed payloads are copied unchanged. [V] Two private combined signed builds were byte-identical, and their entry/payload comparison matched this inventory. That is packaging evidence, not game acceptance.
 
-## Repackaged-client compatibility check
+## Repackaged-client and rooted-device compatibility check
 
 | Entry | Original SHA-256 | Offset | Expected → replacement |
 | --- | --- | --- | --- |
-| `lib/arm64-v8a/libgame.so` | `d824c3ef72ac1948f3c5a31619879384f4659c9306e6f5a1b04793334e795b04` | `0x2f98021` | `00` → `f8` |
-| `lib/armeabi-v7a/libgame.so` | `8eadba34f30f971188f54010b9dcb5217f1000d2073911fed421edc646473ca7` | `0x13dc502` | `39` → `19` |
+| `lib/arm64-v8a/libgame.so` | `d824c3ef72ac1948f3c5a31619879384f4659c9306e6f5a1b04793334e795b04` | `0x2f9801f`, `0x2f98021` | `00` → `f8` (state 4), `00` → `f8` (state 6) |
+| `lib/armeabi-v7a/libgame.so` | `8eadba34f30f971188f54010b9dcb5217f1000d2073911fed421edc646473ca7` | `0x13dc502` | `39` → `11` |
 
-**Evidence:** static-confirmed in `NaExceptionManager::IsAirArmorStateNormal`. arm64 uses a signed jump-table byte indexed by state minus one; only state 6's entry changes to the normal branch. ARMv7 uses an abnormal-state bitmask; the edit clears only state 6's bit, changing `0x339` to `0x319`.
+**Evidence:** static-confirmed in `NaExceptionManager::IsAirArmorStateNormal`. arm64 uses a signed jump-table byte indexed by state minus one; states 4 (`ROOTING` / `[AA-004]`, added 2026-12-02 by owner decision) and 6 (`REPACKAGED` / `[AA-006]`) change to the normal branch. ARMv7 uses an abnormal-state bitmask; the edit clears bits 3 (state 4) and 5 (state 6), changing `0x339` to `0x311`.
 
-**Why:** let a player install their own re-signed copy while leaving every other compatibility state unchanged. States 1, 4, 5, 9 and 10 remain abnormal; this is not a blanket return-true change. `libm0vie.so` is untouched.
+**Why:** let players run their re-signed copy on both non-rooted and rooted Android devices (including rooted emulators) while leaving every other compatibility state unchanged. States 1, 5, 9 and 10 remain abnormal; this is not a blanket return-true change. `libm0vie.so` is untouched.
 
-**Verify:** require the original library hash and expected bytes, check every modeled state before/after, then run the re-signed client without Frida, Xposed, or ptrace. A ten-minute login/Garden/menu/Square session without the compatibility dialog is still required.
+**Verify:** require the original library hash and expected bytes, check every modeled state 1..10 before/after on both ABIs (`TestAirArmorStateModel`), then run the re-signed client without Frida, Xposed, or ptrace.
 
-**Risk:** the packed companion library may perform additional file checks. A static byte change alone does not prove successful startup or identify the callback a re-signed APK will actually produce.
+**Risk:** the packed companion library may perform additional file checks. A static byte change alone does not prove successful startup or identify the callback a rooted device will actually produce.
 
 ## Scene-ready guest transport after Discord
 
@@ -66,6 +66,8 @@ Android equivalent re-auth covers the four closed session/auth reset triggers wi
 Own code: `libraspberry.so`, loaded after `libgame` and before the Cocos renderer initializes. Patch only libgame's GOT slots for `getaddrinfo`, `gethostbyname`, `connect` and `sendto`; do not hook protection, browser or LINE-encryption libraries.
 
 **Vendor GOT bindings (2026-11-27):** on a Samsung SM-G965F (Android 10, native arm64), a GOT slot did not equal `dlsym(libc, sym)`. The strict check logged `install got` and the app exited before the game started. A mismatched slot is now accepted only when its pointer is outside libgame and in a mapped, executable, non-writable region (`R-X` or execute-only `--x`; v2 accepts execute-only). In that case the hook chains to the existing binding instead of libc and logs `got external slot=<n> lib=<path>`. Every other case still fails closed with `got mismatch slot=… lib=…`. v1 still failed on the S9+ with `got mismatch slot=2 … prot=4 lib=/system/lib64/libTcpOptimizer.mobiledata.samsung.so`: Samsung's TCP optimizer takes over `connect`, and Android 10 maps it execute-only. [V supplied log + host gate; v1 user-verified no regression on AVD Raspberry 2026-11-27; v2 user-verified on the SM-G965F 2026-11-27 (the player confirms the game works); SM-G955N/Android 9 unreported]
+
+**32-bit `armeabi-v7a` ELF compatibility & GOT diagnostics (2026-12-02):** `scripts/build-native.ps1` now restricts `-Wl,-z,max-page-size=16384` to `arm64-v8a`; `armeabi-v7a` builds with standard 4 KB segment alignment (`p_align=0x1000`) and `-Wl,--hash-style=both` (`DT_HASH` + `DT_GNU_HASH`) for Android 7.1 / 32-bit translator compatibility (e.g. BlueStacks 5 `Nougat32`). `native/hook.c` (`install_slots`) emits fixed stage labels (`got pagesize`, `got libc`, `got dlsym`, `got load`, `got page-overflow`, `got span`, `got prot`) on failure without relaxing any check.
 
 For an allowlisted game hostname, resolve the configured endpoint and return an internal marker address. Only that marker is translated to the endpoint and mapped port at the socket boundary. Matching the endpoint IP itself is unsafe: unrelated destinations may share it. Keep the original URI hostname for Host/SNI. Fail closed when endpoint resolution or hook installation fails.
 
@@ -133,6 +135,25 @@ The SDK can retain still-valid old notices after a successful response, so routi
 - **Change:** a same-width swap in `classes3.dex` `ArtsEditTextLayout.dispatchDraw`: `Canvas.clipPath(Path)` becomes `Raspberry.clipEditText(Canvas, Path)`. The helper does `clipRect` with the path's left/top/right bounds and an unbounded bottom. Registers, try/catch range and branches are unchanged. With a soft keyboard, the dropped band is under the keyboard, so phones look the same.
 - **Verify:** dexpatch selftest `editTextClip` (synthetic stock shape, single-instruction diff, same try rows). Real baseline `verify ok classes=8438 untouched=56282 edited=20`. On a device, open chat with a hardware keyboard and no soft keyboard, and confirm typed text appears in the field. **User-verified 2026-11-28:** a reporting emulator player (emulator unknown) now sees typed text.
 - **Risk:** a field near the bottom may draw text slightly into the area below it instead of being clipped. The top header clip is kept.
+
+## Android Custom Tabs browser preference (2026-12-02)
+
+- **Why:** on devices or emulators where a WebView-only browser (e.g. LineageOS Jelly, XBrowser) is the system default, `CustomTabsIntent.launchUrl` falls back to that browser, which can stall Discord OAuth or mishandle the `raspberry://auth` return even when Chrome or another Custom Tabs browser is installed.
+- **Change:** `dev.raspberry.core.BrowserPicker` selects a browser package from those that handle `ACTION_VIEW` + `CATEGORY_BROWSABLE` `https://` and expose `android.support.customtabs.action.CustomTabsService` (already visible under the stock manifest's `<queries>` `https` rule). It respects the user's default browser when that browser supports Custom Tabs; otherwise it prefers Chrome or another known Custom Tabs browser, falling back to the first Custom Tabs-capable package, and finally to the stock `CustomTabsIntent` / `ACTION_VIEW` path if none exist. `Raspberry.openBrowser` applies the selected package to `CustomTabsIntent.intent` before `launchUrl`.
+- **Verify:** `CoreTest.browserPicker()` covers default respect, Chrome/known-browser preference over WebView defaults, generic Custom Tabs fallback, and null/empty/resolver (`android`) filtering.
+
+## Square map-load timeout and corrupt-pack recovery (2026-12-02)
+
+- **Symptom:** entering a Square can show string 9117 (`"Square map file not found."` / `WORLD_ENTER_MAPFILE_ERROR`) either when map decompression/parsing takes longer than 5.0 seconds on slower devices or when a cached `<writable>/world/<map>.mworldpack` is missing or truncated/corrupt.
+- **Part 1 — raise timeout `5.0 s → 30.0 s` (offline binary edit, Android & iOS):**
+  - Android `arm64-v8a` (`patches/libgame-arm64.tbl`): `0x18d7814` `0190221e` → `01d0271e` (`FMOV S1, #5.0` → `#30.0` in `NaLogicWorldMap::Update`).
+  - Android `armeabi-v7a` (`patches/libgame-armv7.tbl`): `0x10b55cc` `f1ee047a` → `f3ee0e7a` (`VMOV.F32 S15, #5.0` → `#30.0` in `NaLogicWorldMap::Update`).
+  - iOS `arm64` (`internal/ipa/map_timeout.go`): RVA `0xe32fbc` `0x1e229001` → `0x1e27d001` (`FMOV S1, #5.0` → `#30.0`), guarded by a 12-word window (`0xe32fa8..0xe32fd8`) including `BL SendMapLoadComplete`.
+- **Part 2 — self-heal corrupt/missing `.mworldpack` (runtime vtable hooks, Android & iOS):**
+  - Shared C11 core (`native/map_recovery.{h,c}`, host-tested in `native/map_recovery_test.c`) plus Android RELRO hooks (`native/map_recovery_android.c`, both ABIs, installed non-fatally in `Raspberry.afterGameLoad`) and iOS `__DATA,__const` vtable hooks (`ios/RBMapRecovery.{h,c}`, installed non-fatally in `RBRaspberryRuntime.m` with `Library/Caches`).
+  - Hooks two immediate-failure paths: `MpManager::LoadWorld` (when `m_basePath` ends in `/world/` and the stock call returns `0`, leaving `/garden/` and `/circle/` untouched) and `NaWorldManager::MsgProc`'s `SbListener` thunk (when `SbMessage` id `12228` carries error `12328` `WORLD_ENTER_MAPFILE_ERROR`). Slow timeout failures (msg `12222`) do **not** trigger recovery.
+  - On trigger, validates `<stem>` (`[A-Za-z0-9_-]`, no path traversal), removes `<writable>/world/<stem>.mworldpack`, strips only that pack's entry from `<writable>/version/animation_*.ini`, and deletes `<writable>/version/animationlastversion.ini` so the next launch re-runs the animation diff check and re-downloads only the removed pack.
+- **Verify:** `TestSquareMapTimeoutDecoded` (Android both ABIs), `internal/ipa/map_timeout_test.go` (synthetic + real locked iOS executable), `native/map_recovery_test.c`, both-ABI NDK builds, and arm64 clang `-Wall -Wextra -Werror` check of `ios/RBMapRecovery.c`. iOS runtime dylib build and physical-device Square recovery test remain to be run on macOS.
 
 ## iOS session-reset compatibility (2026-11-21)
 
