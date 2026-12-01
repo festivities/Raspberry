@@ -730,8 +730,8 @@ static BOOL RBRaspberryRuntimePrepareErrors(
 
 static RBEndpoint * _Nullable RBRaspberryRuntimeLoadBundleEndpoint(void) {
     @try {
-        // The server the player chose (RBServerList) wins over the IPA's default.
-        RBEndpoint *chosen = RBRaspberryRuntimeLoadEndpointFromFileURL([RBServerList overrideFileURL]);
+        // The player's server (RBServerList: a pick, else the last signed-in one) wins over the IPA's.
+        RBEndpoint *chosen = [RBEndpoint endpointWithJSONData:[RBServerList startDescriptor] error:nil];
         if (chosen != nil) {
             return chosen;
         }
@@ -944,6 +944,7 @@ static void RBRaspberryRuntimeInstallUIKitSignInGateOnMain(void) {
                       [[RBRaspberryRuntimeCommitterProxy alloc]
                           initWithInnerCommitter:committer
                               onAuthorizedCommit:^{
+                                  [RBServerList recordSignIn];
                                   RBRaspberryRuntimeQueuePendingGuestEntryOnMain();
                               }];
                   if (committerProxy == nil) {
