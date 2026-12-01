@@ -13,6 +13,7 @@
 #import "RBAuthUIKitOwnerConditions.h"
 #import "RBAuthUIKitSignInOverlay.h"
 #import "RBEndpoint.h"
+#import "RBServerList.h"
 #import "RBLockedMainImageIdentity.h"
 #import "RBNoticeRouteClient.h"
 #import "RBNoticeRouteErrorAdapter.h"
@@ -729,6 +730,11 @@ static BOOL RBRaspberryRuntimePrepareErrors(
 
 static RBEndpoint * _Nullable RBRaspberryRuntimeLoadBundleEndpoint(void) {
     @try {
+        // The player's server (RBServerList: a pick, else the last signed-in one) wins over the IPA's.
+        RBEndpoint *chosen = [RBEndpoint endpointWithJSONData:[RBServerList startDescriptor] error:nil];
+        if (chosen != nil) {
+            return chosen;
+        }
         NSURL *resourceURL = NSBundle.mainBundle.resourceURL;
         if (resourceURL == nil) {
             return nil;
@@ -906,7 +912,7 @@ static BOOL RBRaspberryRuntimeSyncUIKitSignInGate(void) {
         RBRaspberryRuntimeSignInOverlay == nil) {
         return NO;
     }
-    if (!RBRaspberryRuntimeSessionController.requiresSignInOverlay) {
+    if (!RBRaspberryRuntimeSignInOverlay.wantsOverlay) {
         [RBRaspberryRuntimeSignInOverlay detachOverlay];
         RBRaspberryRuntimeStopOverlayPollTimer();
         return YES;
@@ -938,6 +944,7 @@ static void RBRaspberryRuntimeInstallUIKitSignInGateOnMain(void) {
                       [[RBRaspberryRuntimeCommitterProxy alloc]
                           initWithInnerCommitter:committer
                               onAuthorizedCommit:^{
+                                  [RBServerList recordSignIn];
                                   RBRaspberryRuntimeQueuePendingGuestEntryOnMain();
                               }];
                   if (committerProxy == nil) {
@@ -964,6 +971,8 @@ static void RBRaspberryRuntimeInstallUIKitSignInGateOnMain(void) {
     if (RBRaspberryRuntimeSignInOverlay == nil) {
         RBRaspberryRuntimeSignInOverlay = [[RBAuthUIKitSignInOverlay alloc]
             initWithSessionController:RBRaspberryRuntimeSessionController];
+        // Once per process: the card also opens when signed in, so the server and language rows are reachable.
+        RBRaspberryRuntimeSignInOverlay.showsLaunchCard = YES;
     }
     if (RBRaspberryRuntimeSignInOverlay == nil) {
         return;
@@ -994,7 +1003,7 @@ static void RBRaspberryRuntimeInstallUIKitSignInGateOnMain(void) {
     }
 
     if (RBRaspberryRuntimeOverlayPollTimer == nil &&
-        RBRaspberryRuntimeSessionController.requiresSignInOverlay) {
+        RBRaspberryRuntimeSignInOverlay.wantsOverlay) {
         RBRaspberryRuntimeOverlayPollAttempts = 0;
         RBRaspberryRuntimeOverlayPollTimer = [NSTimer
             timerWithTimeInterval:0.25
