@@ -25,13 +25,14 @@ import android.widget.TextView;
 import dev.raspberry.core.Attempt;
 import dev.raspberry.core.AuthUrl;
 import dev.raspberry.core.BrowserPicker;
+import dev.raspberry.core.BundledRoots;
 import dev.raspberry.core.Callback;
+import dev.raspberry.core.CombinedTrustManager;
 import dev.raspberry.core.Descriptor;
 import dev.raspberry.core.HexPin;
 import dev.raspberry.core.Json;
 import dev.raspberry.core.NoticeMigration;
 import dev.raspberry.core.NoticeRewrite;
-import dev.raspberry.core.PinPolicy;
 import dev.raspberry.core.Pkce;
 import dev.raspberry.core.ReauthState;
 import dev.raspberry.core.SessionCookie;
@@ -49,8 +50,6 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLConnection;
 import java.nio.charset.StandardCharsets;
-import java.security.KeyStore;
-import java.security.MessageDigest;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
@@ -60,7 +59,6 @@ import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocketFactory;
 import javax.net.ssl.TrustManager;
-import javax.net.ssl.TrustManagerFactory;
 import javax.net.ssl.X509TrustManager;
 
 /**
@@ -83,8 +81,10 @@ public final class Raspberry {
     private static volatile boolean nativeInstalled;
     private static volatile boolean noticeMigrationRetry;
     private static volatile String noticeReadyOrigin;
+    private static SSLSocketFactory httpsDefault;
     private static SSLSocketFactory pinned;
     private static String pinnedHost;
+    private static byte[] pinnedPin;
     private static boolean pinLogged;
 
     // Main thread only: the attempt that owns the dialog, its listener, and the UI flags.
@@ -296,13 +296,13 @@ public final class Raspberry {
                     throw new IOException("notice connection unavailable");
                 }
                 ((HttpURLConnection) connection).setInstanceFollowRedirects(route.followsRedirects());
-                if (pin != null && "https".equalsIgnoreCase(target.getProtocol())) {
+                if ("https".equalsIgnoreCase(target.getProtocol())) {
                     if (!(connection instanceof HttpsURLConnection)) {
                         throw new IOException("notice TLS configuration unavailable");
                     }
                     try {
                         ((HttpsURLConnection) connection).setSSLSocketFactory(
-                                pinFactory(pin, endpoint.host()));
+                                httpsFactory(pin, endpoint.host()));
                     } catch (Exception e) {
                         throw new IOException("notice TLS configuration unavailable");
                     }
@@ -1147,9 +1147,7 @@ public final class Raspberry {
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             conn.setRequestProperty("Accept", "application/json");
             conn.setFixedLengthStreamingMode(body.length);
-            if (pin != null) {
-                conn.setSSLSocketFactory(pinFactory(pin, endpoint.host()));
-            }
+            conn.setSSLSocketFactory(httpsFactory(pin, endpoint.host()));
             OutputStream out = conn.getOutputStream();
             out.write(body);
             out.close();
@@ -1176,74 +1174,118 @@ public final class Raspberry {
     }
 
     /**
-     * Pin is extra. Platform TrustManager first, then Android
-     * X509TrustManagerExtensions for the endpoint host, then the leaf DER pin.
-     * Null KeyStore is the platform store. If that hostname API cannot be
-     * constructed, this throws and no factory is installed.
+     * HTTPS socket factory for Raspberry's own connections (OAuth exchange and routed notices).
+     * Trusts the Android system store first and supplements it with BundledRoots (ISRG and GTS
+     * roots missing from Android 6.0/7.0 or needed after GlobalSign cross-sign expiry).
+     * Never disables certificate or hostname validation. When an explicit developer pin is set,
+     * requires platform/supplemental chain + X509TrustManagerExtensions host validation plus
+     * leaf DER SHA-256 match.
      */
-    private static SSLSocketFactory pinFactory(final byte[] expect, final String host) throws Exception {
-        if (expect == null || expect.length != 32 || host == null || host.length() == 0) {
-            throw new CertificateException("pin");
-        }
+    private static SSLSocketFactory httpsFactory(final byte[] expect, final String host) throws Exception {
         synchronized (Raspberry.class) {
-            if (pinned != null && host.equals(pinnedHost)) {
-                return pinned;
-            }
-            TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
-            tmf.init((KeyStore) null);
-            X509TrustManager platformTm = null;
-            TrustManager[] managers = tmf.getTrustManagers();
-            if (managers != null) {
-                for (int i = 0; i < managers.length; i++) {
-                    if (managers[i] instanceof X509TrustManager) {
-                        platformTm = (X509TrustManager) managers[i];
-                        break;
-                    }
+            if (expect == null) {
+                if (httpsDefault != null) {
+                    return httpsDefault;
                 }
+                X509TrustManager systemTm = BundledRoots.systemTrustManager();
+                X509TrustManager bundledTm = BundledRoots.trustManager();
+                CombinedTrustManager combined = new CombinedTrustManager(systemTm, bundledTm);
+                CombinedTrustManager.HostChainChecker systemHost = hostCheckerOrNull(systemTm);
+                CombinedTrustManager.HostChainChecker bundledHost = hostCheckerOrNull(bundledTm);
+                TrustManager tm = (systemHost != null && bundledHost != null)
+                        ? new HostAwareTrustManager(combined, systemHost, bundledHost)
+                        : combined;
+                SSLContext sc = SSLContext.getInstance("TLS");
+                sc.init(null, new TrustManager[] {tm}, null);
+                httpsDefault = sc.getSocketFactory();
+                return httpsDefault;
             }
-            if (platformTm == null) {
+            if (expect.length != 32 || host == null || host.length() == 0) {
                 throw new CertificateException("pin");
             }
-            final X509TrustManager base = platformTm;
-            final X509TrustManagerExtensions ext;
-            try {
-                ext = new X509TrustManagerExtensions(base);
-            } catch (IllegalArgumentException e) {
+            if (pinned != null && host.equals(pinnedHost) && HexPin.eq(pinnedPin, expect)) {
+                return pinned;
+            }
+            X509TrustManager systemTm = BundledRoots.systemTrustManager();
+            X509TrustManager bundledTm = BundledRoots.trustManager();
+            final CombinedTrustManager combined = new CombinedTrustManager(systemTm, bundledTm);
+            final CombinedTrustManager.HostChainChecker systemHost = hostCheckerOrNull(systemTm);
+            final CombinedTrustManager.HostChainChecker bundledHost = hostCheckerOrNull(bundledTm);
+            if (systemHost == null || bundledHost == null) {
                 throw new CertificateException("pin");
             }
             final String endpointHost = host;
+            final byte[] expectCopy = expect.clone();
             TrustManager wrapped = new X509TrustManager() {
                 public void checkClientTrusted(X509Certificate[] chain, String authType) throws CertificateException {
-                    throw new CertificateException("pin");
+                    combined.checkClientTrusted(chain, authType);
                 }
 
                 public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
-                    base.checkServerTrusted(chain, authType);
-                    List<X509Certificate> checked = ext.checkServerTrusted(chain, authType, endpointHost);
-                    if (checked == null || checked.isEmpty() || checked.get(0) == null) {
-                        throw new CertificateException("pin");
-                    }
-                    try {
-                        byte[] got = MessageDigest.getInstance("SHA-256").digest(checked.get(0).getEncoded());
-                        if (!PinPolicy.accept(true, true, got, expect)) {
-                            throw new CertificateException("pin");
-                        }
-                    } catch (CertificateException e) {
-                        throw e;
-                    } catch (Exception e) {
-                        throw new CertificateException("pin");
-                    }
+                    combined.checkServerTrusted(chain, authType);
+                    List<X509Certificate> checked = CombinedTrustManager.checkServerTrustedWithHost(
+                            chain, authType, endpointHost, systemHost, bundledHost);
+                    CombinedTrustManager.verifyLeafPin(checked, expectCopy);
                 }
 
                 public X509Certificate[] getAcceptedIssuers() {
-                    return base.getAcceptedIssuers();
+                    return combined.getAcceptedIssuers();
                 }
             };
             SSLContext sc = SSLContext.getInstance("TLS");
             sc.init(null, new TrustManager[] {wrapped}, null);
             pinned = sc.getSocketFactory();
             pinnedHost = host;
+            pinnedPin = expectCopy;
             return pinned;
+        }
+    }
+
+    private static CombinedTrustManager.HostChainChecker hostCheckerOrNull(X509TrustManager tm) {
+        try {
+            final X509TrustManagerExtensions ext = new X509TrustManagerExtensions(tm);
+            return new CombinedTrustManager.HostChainChecker() {
+                public List<X509Certificate> checkServerTrusted(
+                        X509Certificate[] chain, String authType, String host) throws CertificateException {
+                    return ext.checkServerTrusted(chain, authType, host);
+                }
+            };
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private static final class HostAwareTrustManager implements X509TrustManager {
+        private final CombinedTrustManager combined;
+        private final CombinedTrustManager.HostChainChecker primaryHost;
+        private final CombinedTrustManager.HostChainChecker fallbackHost;
+
+        HostAwareTrustManager(
+                CombinedTrustManager combined,
+                CombinedTrustManager.HostChainChecker primaryHost,
+                CombinedTrustManager.HostChainChecker fallbackHost) {
+            this.combined = combined;
+            this.primaryHost = primaryHost;
+            this.fallbackHost = fallbackHost;
+        }
+
+        public void checkClientTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+            combined.checkClientTrusted(chain, authType);
+        }
+
+        public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+            combined.checkServerTrusted(chain, authType);
+        }
+
+        @SuppressWarnings("unused")
+        public List<X509Certificate> checkServerTrusted(
+                X509Certificate[] chain, String authType, String host) throws CertificateException {
+            return CombinedTrustManager.checkServerTrustedWithHost(
+                    chain, authType, host, primaryHost, fallbackHost);
+        }
+
+        public X509Certificate[] getAcceptedIssuers() {
+            return combined.getAcceptedIssuers();
         }
     }
 

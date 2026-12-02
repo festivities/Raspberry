@@ -142,6 +142,22 @@ The SDK can retain still-valid old notices after a successful response, so routi
 - **Change:** `dev.raspberry.core.BrowserPicker` selects a browser package from those that handle `ACTION_VIEW` + `CATEGORY_BROWSABLE` `https://` and expose `android.support.customtabs.action.CustomTabsService` (already visible under the stock manifest's `<queries>` `https` rule). It respects the user's default browser when that browser supports Custom Tabs; otherwise it prefers Chrome or another known Custom Tabs browser, falling back to the first Custom Tabs-capable package, and finally to the stock `CustomTabsIntent` / `ACTION_VIEW` path if none exist. `Raspberry.openBrowser` applies the selected package to `CustomTabsIntent.intent` before `launchUrl`.
 - **Verify:** `CoreTest.browserPicker()` covers default respect, Chrome/known-browser preference over WebView defaults, generic Custom Tabs fallback, and null/empty/resolver (`android`) filtering.
 
+## Android supplemental root CAs for Raspberry HTTPS (2026-12-02)
+
+- **Why:** Android 6.0 and 7.0 (API 23–24; `minSdk` is 23) lack `ISRG Root X1`/`X2` and Let's Encrypt's Generation Y roots (`Root YR`/`Root YE`), so `POST /auth/v1/exchange` and routed HTTPS notice requests fail TLS verification against Let's Encrypt servers. In addition, Google Trust Services' GlobalSign cross-sign for `GTS Root R1` expires on 2028-01-28, after which Android 6–9 need `GTS Root R1` directly.
+- **Change:** pure Java 8 `dev.raspberry.core.BundledRoots` and `dev.raspberry.core.CombinedTrustManager` in `classes5.dex` (no manifest, resource, or `classes3.dex` edits; compatible with API 23 without `X509ExtendedTrustManager` or `java.util.Base64`). `Raspberry.httpsFactory` wires this combined `X509TrustManager` (plus Android `X509TrustManagerExtensions` host-chain bridging when available) onto Raspberry's own HTTPS connections (`postExchange` and routed HTTPS `openNoticeConnection`), checking the Android system trust store **first** and falling back to the 8 fingerprint-verified bundled roots only when the system store rejects the chain. Hostname verification (`HttpsURLConnection`'s default `HostnameVerifier`) and optional `--dev-pin-sha256` checks remain enforced; client authentication is always rejected; unrelated connections are untouched.
+- **Bundled roots (DER SHA-256 verified at load time and in host tests):**
+  - `isrg-root-x1` (`ISRG Root X1`): `96bcec06264976f37460779acf28c5a7cfe8a3c0aae11a8ffcee05c0bddf08c6`
+  - `isrg-root-x2` (`ISRG Root X2`): `69729b8e15a86efc177a57afb7171dfc64add28c2fca8cf1507e34453ccb1470`
+  - `isrg-root-yr` (`Root YR`): `e57b7e6f150c419102e8d5c055729ff967b9d1a829bf00cec89ca604ebf4a86f`
+  - `isrg-root-ye` (`Root YE`): `e14ffcad5b0025731006caa43a121a22d8e9700f4fb9cf852f02a708aa5d5666`
+  - `gts-root-r1` (`GTS Root R1`): `d947432abde7b7fa90fc2e6b59101b1280e0e1c7e4e40fa3c6887fff57a7f4cf`
+  - `gts-root-r2` (`GTS Root R2`): `8d25cd97229dbf70356bda4eb3cc734031e24cf00fafcfd32dc76eb5841c7ea8`
+  - `gts-root-r3` (`GTS Root R3`): `34d8a73ee208d9bcdb0d956520934b4e40e69482596e8b6f73c8426b010a6f48`
+  - `gts-root-r4` (`GTS Root R4`): `349dfa4058c5e263123b398ae795573c4e1313c83fe68f93556cd5e8031b3c7d`
+- **Verify:** `CoreTest.bundledRootsAndTrust()` checks all 8 self-signatures, CA constraints, validity dates, exact SHA-256 digests, tamper rejection, system-first ordering, bundled fallback, unrelated-CA fail-closed rejection, host-chain checking, and leaf pin enforcement. A host JVM live probe with an empty primary trust manager passed HTTP 200 against `valid-isrgrootx1`/`valid.x1`, `valid-isrgrootx2`/`valid.x2`, `valid.yr`, `valid.ye.test-certs.letsencrypt.org`, `pki.goog`, and `good.gtsr{1..4}.demosite.pki.goog` while rejecting expired, self-signed, and unrelated-CA endpoints. Real Android 6.0/7.0 (API 23/24) device verification remains open.
+- **Limit:** this covers Raspberry's own Java HTTPS connections only; the browser leg (`start` / handoff page) still depends on the device browser's own trust store.
+
 ## Square map-load timeout and corrupt-pack recovery (2026-12-02)
 
 - **Symptom:** entering a Square can show string 9117 (`"Square map file not found."` / `WORLD_ENTER_MAPFILE_ERROR`) either when map decompression/parsing takes longer than 5.0 seconds on slower devices or when a cached `<writable>/world/<map>.mworldpack` is missing or truncated/corrupt.

@@ -4,11 +4,20 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.security.KeyStore;
+import java.security.MessageDigest;
+import java.security.cert.CertificateException;
+import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import javax.net.ssl.X509TrustManager;
 
 public final class CoreTest {
     private static int fails;
@@ -36,6 +45,7 @@ public final class CoreTest {
         sessionCookie();
         reauthState();
         browserPicker();
+        bundledRootsAndTrust();
         if (fails != 0) {
             System.err.println("FAILED " + fails);
             System.exit(1);
@@ -858,6 +868,278 @@ public final class CoreTest {
         check("com.other.ct".equals(BrowserPicker.pick(
                 "org.lineageos.jelly",
                 Arrays.asList("android", "", "com.other.ct", "com.second.ct"))), "bp-first-ct");
+    }
+
+    private static void bundledRootsAndTrust() {
+        try {
+            List<BundledRoots.Root> roots = BundledRoots.roots();
+            check(roots.size() == 8, "br-count");
+            Set<String> aliases = new HashSet<String>();
+            Set<String> bundledShas = new HashSet<String>();
+            Map<String, X509Certificate> parsed = new HashMap<String, X509Certificate>();
+            for (BundledRoots.Root r : roots) {
+                check(aliases.add(r.alias), "br-unique-alias-" + r.alias);
+                bundledShas.add(r.sha256);
+                X509Certificate cert = BundledRoots.parseAndVerify(r);
+                cert.verify(cert.getPublicKey());
+                cert.checkValidity();
+                check(cert.getBasicConstraints() >= 0, "br-ca-" + r.alias);
+                check(cert.getSubjectX500Principal().equals(cert.getIssuerX500Principal()), "br-self-" + r.alias);
+                byte[] digest = MessageDigest.getInstance("SHA-256").digest(cert.getEncoded());
+                check(HexPin.eq(digest, HexPin.parse(r.sha256)), "br-sha-" + r.alias);
+                parsed.put(r.alias, cert);
+            }
+            check(aliases.contains("isrg-root-x1"), "br-has-x1");
+            check(aliases.contains("isrg-root-x2"), "br-has-x2");
+            check(aliases.contains("isrg-root-yr"), "br-has-yr");
+            check(aliases.contains("isrg-root-ye"), "br-has-ye");
+            check(aliases.contains("gts-root-r1"), "br-has-r1");
+            check(aliases.contains("gts-root-r2"), "br-has-r2");
+            check(aliases.contains("gts-root-r3"), "br-has-r3");
+            check(aliases.contains("gts-root-r4"), "br-has-r4");
+
+            KeyStore ks = BundledRoots.keyStore();
+            for (String a : aliases) {
+                check(ks.isCertificateEntry(a), "br-ks-" + a);
+            }
+
+            // Tampered SHA-256 must fail closed.
+            BundledRoots.Root x1 = roots.get(0);
+            String badSha = (x1.sha256.charAt(0) == '0' ? "1" : "0") + x1.sha256.substring(1);
+            boolean threw = false;
+            try {
+                BundledRoots.parseAndVerify(new BundledRoots.Root(x1.alias, badSha, x1.pem));
+            } catch (CertificateException e) {
+                threw = true;
+            }
+            check(threw, "br-tampered-sha");
+
+            threw = false;
+            try {
+                BundledRoots.keyStore(new BundledRoots.Root[0]);
+            } catch (CertificateException e) {
+                threw = true;
+            }
+            check(threw, "br-empty-ks");
+
+            // CombinedTrustManager null checks.
+            final X509TrustManager systemTm = BundledRoots.systemTrustManager();
+            final X509TrustManager bundledTm = BundledRoots.trustManager();
+            check(bundledTm.getAcceptedIssuers().length == 8, "br-tm-issuers");
+
+            threw = false;
+            try {
+                new CombinedTrustManager(null, bundledTm);
+            } catch (IllegalArgumentException e) {
+                threw = true;
+            }
+            check(threw, "ctm-null-primary");
+            threw = false;
+            try {
+                new CombinedTrustManager(systemTm, null);
+            } catch (IllegalArgumentException e) {
+                threw = true;
+            }
+            check(threw, "ctm-null-fallback");
+
+            final X509Certificate x1Cert = parsed.get("isrg-root-x1");
+            final X509Certificate r1Cert = parsed.get("gts-root-r1");
+            final X509Certificate yrCert = parsed.get("isrg-root-yr");
+            final X509Certificate yeCert = parsed.get("isrg-root-ye");
+            final X509Certificate[] x1Chain = new X509Certificate[] {x1Cert};
+
+            // Client auth must always be rejected.
+            CombinedTrustManager realCombined = new CombinedTrustManager(systemTm, bundledTm);
+            threw = false;
+            try {
+                realCombined.checkClientTrusted(x1Chain, "RSA");
+            } catch (CertificateException e) {
+                threw = true;
+            }
+            check(threw, "ctm-client-reject");
+
+            // Empty / invalid chain rejected.
+            threw = false;
+            try {
+                realCombined.checkServerTrusted(new X509Certificate[0], "RSA");
+            } catch (CertificateException e) {
+                threw = true;
+            }
+            check(threw, "ctm-empty-chain");
+            threw = false;
+            try {
+                realCombined.checkServerTrusted(x1Chain, "");
+            } catch (CertificateException e) {
+                threw = true;
+            }
+            check(threw, "ctm-empty-authtype");
+
+            // Primary-first ordering: when primary accepts, fallback must not be called.
+            final int[] counts = new int[2];
+            X509TrustManager acceptPrimary = new X509TrustManager() {
+                public void checkClientTrusted(X509Certificate[] c, String a) throws CertificateException {
+                    throw new CertificateException("no");
+                }
+                public void checkServerTrusted(X509Certificate[] c, String a) {
+                    counts[0]++;
+                }
+                public X509Certificate[] getAcceptedIssuers() {
+                    return new X509Certificate[] {x1Cert};
+                }
+            };
+            X509TrustManager countingFallback = new X509TrustManager() {
+                public void checkClientTrusted(X509Certificate[] c, String a) throws CertificateException {
+                    throw new CertificateException("no");
+                }
+                public void checkServerTrusted(X509Certificate[] c, String a) {
+                    counts[1]++;
+                }
+                public X509Certificate[] getAcceptedIssuers() {
+                    return new X509Certificate[] {r1Cert};
+                }
+            };
+            CombinedTrustManager orderTm = new CombinedTrustManager(acceptPrimary, countingFallback);
+            orderTm.checkServerTrusted(x1Chain, "RSA");
+            check(counts[0] == 1 && counts[1] == 0, "ctm-primary-first");
+            check(orderTm.getAcceptedIssuers().length == 2, "ctm-union-issuers");
+
+            // Simulated Android 6.0/7.0: primary rejects all, fallback trusts bundled roots only.
+            X509TrustManager rejectAll = new X509TrustManager() {
+                public void checkClientTrusted(X509Certificate[] c, String a) throws CertificateException {
+                    throw new CertificateException("primary-client");
+                }
+                public void checkServerTrusted(X509Certificate[] c, String a) throws CertificateException {
+                    throw new CertificateException("primary-untrusted");
+                }
+                public X509Certificate[] getAcceptedIssuers() {
+                    return null;
+                }
+            };
+            CombinedTrustManager oldAndroidTm = new CombinedTrustManager(rejectAll, bundledTm);
+            oldAndroidTm.checkServerTrusted(new X509Certificate[] {x1Cert}, "RSA");
+            oldAndroidTm.checkServerTrusted(new X509Certificate[] {r1Cert}, "RSA");
+            oldAndroidTm.checkServerTrusted(new X509Certificate[] {yrCert}, "RSA");
+            oldAndroidTm.checkServerTrusted(new X509Certificate[] {yeCert}, "ECDHE_ECDSA");
+            check(oldAndroidTm.getAcceptedIssuers().length == 8, "ctm-null-primary-issuers");
+
+            // Find an unrelated system root NOT in BundledRoots to prove:
+            // (a) bundledTm rejects it (not trust-all),
+            // (b) oldAndroidTm rejects it and rethrows primaryErr with suppressed fallbackErr,
+            // (c) realCombined accepts it via systemTm (never replaces system store).
+            X509Certificate unrelated = null;
+            for (X509Certificate sys : systemTm.getAcceptedIssuers()) {
+                byte[] d = MessageDigest.getInstance("SHA-256").digest(sys.getEncoded());
+                String hex = toLowerHex(d);
+                if (!bundledShas.contains(hex)) {
+                    try {
+                        sys.checkValidity();
+                        unrelated = sys;
+                        break;
+                    } catch (CertificateException ignored) {
+                        // skip expired system root
+                    }
+                }
+            }
+            check(unrelated != null, "ctm-found-unrelated-sys");
+            if (unrelated != null) {
+                X509Certificate[] uChain = new X509Certificate[] {unrelated};
+                String alg = unrelated.getPublicKey().getAlgorithm().equals("EC") ? "ECDHE_ECDSA" : "RSA";
+                threw = false;
+                try {
+                    bundledTm.checkServerTrusted(uChain, alg);
+                } catch (CertificateException e) {
+                    threw = true;
+                }
+                check(threw, "ctm-bundled-rejects-unrelated");
+
+                threw = false;
+                try {
+                    oldAndroidTm.checkServerTrusted(uChain, alg);
+                } catch (CertificateException e) {
+                    threw = "primary-untrusted".equals(e.getMessage()) && e.getSuppressed().length == 1;
+                }
+                check(threw, "ctm-both-reject-keeps-primary");
+
+                realCombined.checkServerTrusted(uChain, alg);
+                check(true, "ctm-system-still-trusted");
+            }
+
+            // HostChainChecker ordering, fallback, and verifyLeafPin.
+            final int[] hostCounts = new int[2];
+            CombinedTrustManager.HostChainChecker okPrimaryHost = new CombinedTrustManager.HostChainChecker() {
+                public List<X509Certificate> checkServerTrusted(X509Certificate[] c, String a, String h) {
+                    hostCounts[0]++;
+                    return Collections.singletonList(c[0]);
+                }
+            };
+            CombinedTrustManager.HostChainChecker failPrimaryHost = new CombinedTrustManager.HostChainChecker() {
+                public List<X509Certificate> checkServerTrusted(X509Certificate[] c, String a, String h)
+                        throws CertificateException {
+                    hostCounts[0]++;
+                    throw new CertificateException("host-primary-fail");
+                }
+            };
+            CombinedTrustManager.HostChainChecker okFallbackHost = new CombinedTrustManager.HostChainChecker() {
+                public List<X509Certificate> checkServerTrusted(X509Certificate[] c, String a, String h) {
+                    hostCounts[1]++;
+                    return Collections.singletonList(c[0]);
+                }
+            };
+            CombinedTrustManager.HostChainChecker failFallbackHost = new CombinedTrustManager.HostChainChecker() {
+                public List<X509Certificate> checkServerTrusted(X509Certificate[] c, String a, String h)
+                        throws CertificateException {
+                    hostCounts[1]++;
+                    throw new CertificateException("host-fallback-fail");
+                }
+            };
+
+            List<X509Certificate> res1 = CombinedTrustManager.checkServerTrustedWithHost(
+                    x1Chain, "RSA", "cherry.example.org", okPrimaryHost, okFallbackHost);
+            check(res1.size() == 1 && res1.get(0) == x1Cert && hostCounts[0] == 1 && hostCounts[1] == 0,
+                    "ctm-host-primary-first");
+
+            List<X509Certificate> res2 = CombinedTrustManager.checkServerTrustedWithHost(
+                    x1Chain, "RSA", "cherry.example.org", failPrimaryHost, okFallbackHost);
+            check(res2.size() == 1 && res2.get(0) == x1Cert && hostCounts[0] == 2 && hostCounts[1] == 1,
+                    "ctm-host-fallback");
+
+            threw = false;
+            try {
+                CombinedTrustManager.checkServerTrustedWithHost(
+                        x1Chain, "RSA", "cherry.example.org", failPrimaryHost, failFallbackHost);
+            } catch (CertificateException e) {
+                threw = "host-primary-fail".equals(e.getMessage()) && e.getSuppressed().length == 1;
+            }
+            check(threw, "ctm-host-both-fail");
+
+            // Leaf pin verification: matching pin passes, wrong pin fails.
+            byte[] x1Sha = HexPin.parse(x1.sha256);
+            CombinedTrustManager.verifyLeafPin(res2, x1Sha);
+            check(true, "ctm-pin-match");
+            byte[] wrongPin = x1Sha.clone();
+            wrongPin[0] ^= 1;
+            threw = false;
+            try {
+                CombinedTrustManager.verifyLeafPin(res2, wrongPin);
+            } catch (CertificateException e) {
+                threw = "pin".equals(e.getMessage());
+            }
+            check(threw, "ctm-pin-mismatch");
+        } catch (Exception e) {
+            e.printStackTrace();
+            check(false, "bundled-roots-exception-" + e.getClass().getSimpleName());
+        }
+    }
+
+    private static String toLowerHex(byte[] bytes) {
+        char[] digits = "0123456789abcdef".toCharArray();
+        char[] out = new char[bytes.length * 2];
+        for (int i = 0; i < bytes.length; i++) {
+            int v = bytes[i] & 0xff;
+            out[i * 2] = digits[v >>> 4];
+            out[i * 2 + 1] = digits[v & 0x0f];
+        }
+        return new String(out);
     }
 
     private static boolean allZero(byte[] bytes) {
