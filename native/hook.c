@@ -909,6 +909,7 @@ static int install_slots(const struct rb_game_image *g) {
 
 int rb_qol_shop_scrollbar_install(const struct rb_game_image *g);
 int rb_map_recovery_install(const struct rb_game_image *g, const char *files_dir);
+int rb_curl_tuning_install(const struct rb_game_image *g, const char *cdn_host);
 
 /* Non-fatal Square .mworldpack recovery on immediate map-load failure. */
 int rb_install_map_recovery(const char *files_dir) {
@@ -919,6 +920,17 @@ int rb_install_map_recovery(const char *files_dir) {
         return -1;
     }
     return rb_map_recovery_install(&image, files_dir);
+}
+
+/* Non-fatal libcurl static-CDN URL rewrite and Expect: 100-continue suppression. */
+int rb_install_curl_tuning(const char *cdn_host) {
+    struct rb_game_image image;
+    memset(&image, 0, sizeof image);
+    dl_iterate_phdr(phdr_cb, &image);
+    if (image.count != 1) {
+        return -1;
+    }
+    return rb_curl_tuning_install(&image, cdn_host);
 }
 
 /* Optional QoL patches. Independent of rb_install; failure leaves the game stock. */

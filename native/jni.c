@@ -156,6 +156,7 @@ out:
 
 int rb_qol_install_shop_scrollbar(void);
 int rb_install_map_recovery(const char *files_dir);
+int rb_install_curl_tuning(const char *cdn_host);
 
 /* Non-fatal Square .mworldpack recovery; call only after installNative succeeded. */
 JNIEXPORT jboolean JNICALL Java_dev_raspberry_Raspberry_installMapRecovery(JNIEnv *env, jclass clazz,
@@ -181,6 +182,39 @@ JNIEXPORT jboolean JNICALL Java_dev_raspberry_Raspberry_installMapRecovery(JNIEn
         ok = JNI_TRUE;
     }
     (*env)->ReleaseStringUTFChars(env, filesDir, utf);
+    return ok;
+}
+
+/* Non-fatal libcurl static-CDN URL rewrite + Expect: 100-continue suppression. */
+JNIEXPORT jboolean JNICALL Java_dev_raspberry_Raspberry_installCurlTuning(JNIEnv *env, jclass clazz,
+                                                                          jstring cdnHost) {
+    const char *utf = NULL;
+    jsize nbytes;
+    jboolean ok = JNI_FALSE;
+    (void)clazz;
+    if (!env) {
+        return JNI_FALSE;
+    }
+    if (!cdnHost) {
+        return rb_install_curl_tuning(NULL) == 0 ? JNI_TRUE : JNI_FALSE;
+    }
+    nbytes = (*env)->GetStringUTFLength(env, cdnHost);
+    if ((*env)->ExceptionCheck(env) || nbytes < 0 || (size_t)nbytes > RB_HOST_MAX) {
+        clear_exc(env);
+        return JNI_FALSE;
+    }
+    if (nbytes == 0) {
+        return rb_install_curl_tuning("") == 0 ? JNI_TRUE : JNI_FALSE;
+    }
+    utf = (*env)->GetStringUTFChars(env, cdnHost, NULL);
+    if (!utf) {
+        clear_exc(env);
+        return JNI_FALSE;
+    }
+    if (strlen(utf) == (size_t)nbytes && rb_install_curl_tuning(utf) == 0) {
+        ok = JNI_TRUE;
+    }
+    (*env)->ReleaseStringUTFChars(env, cdnHost, utf);
     return ok;
 }
 

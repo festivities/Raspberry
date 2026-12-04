@@ -748,6 +748,11 @@ func TestValidateMainWriteWindowsForFullPatch(t *testing.T) {
 		0x1ac1928,
 		0x1438000,
 		int(mapTimeoutRVA),
+		int(curlDownloadPoolRVA),
+		int(curlDefaultLowSpeedRVA),
+		int(curlStaticLowSpeedRVA),
+		int(curlConnectTimeoutRVA),
+		int(curlDNSCacheTimeoutRVA),
 	}
 	for _, off := range approvedOffsets {
 		if off == 0x1438000 {
@@ -756,6 +761,26 @@ func TestValidateMainWriteWindowsForFullPatch(t *testing.T) {
 		}
 		if off == int(mapTimeoutRVA) {
 			binary.LittleEndian.PutUint32(patched[off:], mapTimeoutPatchedWord)
+			continue
+		}
+		if off == int(curlDownloadPoolRVA) {
+			binary.LittleEndian.PutUint32(patched[off:], curlDownloadPoolPatchedWord)
+			continue
+		}
+		if off == int(curlDefaultLowSpeedRVA) {
+			binary.LittleEndian.PutUint32(patched[off:], curlDefaultLowSpeedPatchedWord)
+			continue
+		}
+		if off == int(curlStaticLowSpeedRVA) {
+			binary.LittleEndian.PutUint32(patched[off:], curlStaticLowSpeedPatchedWord)
+			continue
+		}
+		if off == int(curlConnectTimeoutRVA) {
+			binary.LittleEndian.PutUint32(patched[off:], curlConnectTimeoutPatchedWord)
+			continue
+		}
+		if off == int(curlDNSCacheTimeoutRVA) {
+			binary.LittleEndian.PutUint32(patched[off:], curlDNSCacheTimeoutPatchedWord)
 			continue
 		}
 		if off == 0x53af68 {
@@ -783,6 +808,12 @@ func TestValidateMainWriteWindowsForFullPatch(t *testing.T) {
 			copy(missingOne[0x1438000:0x1438004], orig[0x1438000:0x1438004])
 		} else if omitOff == int(mapTimeoutRVA) {
 			copy(missingOne[mapTimeoutRVA:mapTimeoutRVA+4], orig[mapTimeoutRVA:mapTimeoutRVA+4])
+		} else if omitOff == int(curlDownloadPoolRVA) ||
+			omitOff == int(curlDefaultLowSpeedRVA) ||
+			omitOff == int(curlStaticLowSpeedRVA) ||
+			omitOff == int(curlConnectTimeoutRVA) ||
+			omitOff == int(curlDNSCacheTimeoutRVA) {
+			copy(missingOne[omitOff:omitOff+4], orig[omitOff:omitOff+4])
 		} else if omitOff == 0x53af68 {
 			copy(missingOne[0x53af68:0x53af6c], orig[0x53af68:0x53af6c])
 		} else if omitOff == int(gdprLoginReadyCallsiteRVA) {
@@ -814,6 +845,13 @@ func TestValidateMainWriteWindowsForFullPatch(t *testing.T) {
 	binary.LittleEndian.PutUint32(badTimeoutWord[mapTimeoutRVA:], mapTimeoutOrigWord)
 	if err := validateMainWriteWindows(orig, badTimeoutWord); err == nil {
 		t.Fatal("wrong map timeout word was accepted")
+	}
+
+	// A wrong curl-tuning word must fail.
+	badPoolWord := append([]byte(nil), patched...)
+	binary.LittleEndian.PutUint32(badPoolWord[curlDownloadPoolRVA:], curlDownloadPoolOrigWord)
+	if err := validateMainWriteWindows(orig, badPoolWord); err == nil {
+		t.Fatal("wrong curl download pool word was accepted")
 	}
 
 	// Mutating outside approved windows must fail.

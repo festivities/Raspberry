@@ -506,6 +506,9 @@ func validateBaselineImage(data []byte) error {
 	if err := validateMapTimeout(data); err != nil {
 		return err
 	}
+	if err := validateCurlTuning(data); err != nil {
+		return err
+	}
 	if !allZero(data[patchLoaderCommandOff:patchFirstTextSection]) {
 		return errors.New("ipa: patch: baseline RX header slack is not zero")
 	}
@@ -873,6 +876,9 @@ func emitAllPatches(prepared []byte) ([]byte, error) {
 	if err := validateMapTimeout(prepared); err != nil {
 		return nil, err
 	}
+	if err := validateCurlTuning(prepared); err != nil {
+		return nil, err
+	}
 	if !allZero(prepared[patchLoaderHeaderEnd:patchFirstTextSection]) {
 		return nil, errors.New("ipa: patch: post-AddLoader RX gap is not zero")
 	}
@@ -1031,6 +1037,7 @@ func emitAllPatches(prepared []byte) ([]byte, error) {
 	}
 	binary.LittleEndian.PutUint32(out[curlSNIGateRVA:], curlSNIGatePatchedWord)
 	binary.LittleEndian.PutUint32(out[mapTimeoutRVA:], mapTimeoutPatchedWord)
+	emitCurlTuningPatches(out)
 
 	if err := verifyPatchOnlyDelta(prepared, out); err != nil {
 		return nil, err
@@ -1143,6 +1150,9 @@ func verifyDecodedInstructions(before, after []byte) error {
 		return err
 	}
 	if err := verifyMapTimeoutPatch(before, after); err != nil {
+		return err
+	}
+	if err := verifyCurlTuningPatches(before, after); err != nil {
 		return err
 	}
 	return nil
@@ -1810,6 +1820,7 @@ func patchCallsiteRanges() []byteRange {
 		{curlSNIGateRVA, curlSNIGateRVA + 4, "curl SecureTransport SNI gate"},
 		{mapTimeoutRVA, mapTimeoutRVA + 4, "Square map-load timeout"},
 	}
+	ranges = append(ranges, curlTuningCallsiteRanges()...)
 	for _, spec := range socketStubSpecs {
 		ranges = append(ranges, byteRange{spec.stubRVA, spec.stubRVA + 4, spec.name + " stub B"})
 	}

@@ -28,6 +28,8 @@ $src = @(
     (Join-Path $root 'native\resume_guard.c'),
     (Join-Path $root 'native\map_recovery.c'),
     (Join-Path $root 'native\map_recovery_android.c'),
+    (Join-Path $root 'native\curl_tuning.c'),
+    (Join-Path $root 'native\curl_tuning_android.c'),
     (Join-Path $root 'native\qol_scrollbar.c'),
     (Join-Path $root 'native\qol_android.c')
 )

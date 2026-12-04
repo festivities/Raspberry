@@ -68,6 +68,7 @@ func cmdIPAPatch(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	ipaPath := fs.String("ipa", "", "pristine baseline IPA")
 	host := fs.String("endpoint", "", "endpoint host (DNS name or IPv4 literal)")
+	cdnHost := fs.String("cdn-host", "", "optional DNS host for direct HTTPS static-asset CDN routing on port 443")
 	ports := portMap{}
 	fs.Var(ports, "port", "repeatable <client-port>=<endpoint-port>; client ports 80, 443, 10000, 10123")
 	outDir := fs.String("out", "", "absolute output directory outside every repository")
@@ -97,7 +98,7 @@ func cmdIPAPatch(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "raspberry ipa patch: %v\n", err)
 		return 2
 	}
-	_, asset, err := descriptorAsset(*host, ports)
+	_, asset, err := descriptorAsset(*host, *cdnHost, ports)
 	if err != nil {
 		fmt.Fprintf(stderr, "raspberry ipa patch: %v\n", err)
 		return 2
@@ -235,5 +236,5 @@ func readBoundedRegularFile(path string, maxBytes int64, label string) ([]byte, 
 func usageIPA(w io.Writer) {
 	fmt.Fprintln(w, "usage: raspberry ipa inspect --ipa <file>")
 	fmt.Fprintln(w, "       raspberry ipa patch --ipa <file> --endpoint <host> --out <dir>")
-	fmt.Fprintln(w, "                           [--port 443=8443]... [--dylib <file>] [--qol all|none|<id>,...] [--rename <name>]")
+	fmt.Fprintln(w, "                           [--port 443=8443]... [--cdn-host <dns>] [--dylib <file>] [--qol all|none|<id>,...] [--rename <name>]")
 }

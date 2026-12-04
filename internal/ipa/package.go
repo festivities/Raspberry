@@ -914,6 +914,11 @@ func validateMainWriteWindows(original, patched []byte) error {
 		{0x1ac1928, 0x1ac192c},
 		{0x1438000, 0x1438004},
 		{int(mapTimeoutRVA), int(mapTimeoutRVA + 4)},
+		{int(curlDownloadPoolRVA), int(curlDownloadPoolRVA + 4)},
+		{int(curlDefaultLowSpeedRVA), int(curlDefaultLowSpeedRVA + 4)},
+		{int(curlStaticLowSpeedRVA), int(curlStaticLowSpeedRVA + 4)},
+		{int(curlConnectTimeoutRVA), int(curlConnectTimeoutRVA + 4)},
+		{int(curlDNSCacheTimeoutRVA), int(curlDNSCacheTimeoutRVA + 4)},
 	}
 	for _, changed := range ranges {
 		found := false
@@ -943,6 +948,13 @@ func validateMainWriteWindows(original, patched []byte) error {
 	}
 	if got := binary.LittleEndian.Uint32(patched[mapTimeoutRVA:]); got != mapTimeoutPatchedWord {
 		return fmt.Errorf("ipa: package: map timeout word at 0x%x = 0x%08x, want FMOV S1, #30.0", mapTimeoutRVA, got)
+	}
+	for _, w := range curlTuningWindows {
+		for _, e := range w.edits {
+			if got := binary.LittleEndian.Uint32(patched[e.rva:]); got != e.patched {
+				return fmt.Errorf("ipa: package: %s word at 0x%x = 0x%08x, want 0x%08x", e.name, e.rva, got, e.patched)
+			}
+		}
 	}
 	for _, guard := range []struct {
 		name  string
@@ -983,6 +995,15 @@ func validateMainWriteWindows(original, patched []byte) error {
 		{name: "curl SNI SSLSetPeerDomainName call", start: 0x1438004, end: 0x1438030},
 		{name: "map timeout prefix", start: int(mapTimeoutGuardStart), end: int(mapTimeoutRVA)},
 		{name: "map timeout suffix", start: int(mapTimeoutRVA + 4), end: int(mapTimeoutGuardEnd())},
+		{name: "download pool prefix", start: 0x17a98b8, end: int(curlDownloadPoolRVA)},
+		{name: "download pool suffix", start: int(curlDownloadPoolRVA + 4), end: 0x17a98e0},
+		{name: "default low-speed prefix", start: 0x179ce4c, end: int(curlDefaultLowSpeedRVA)},
+		{name: "default low-speed suffix", start: int(curlDefaultLowSpeedRVA + 4), end: 0x179ce6c},
+		{name: "static low-speed prefix", start: 0x17a3a64, end: int(curlStaticLowSpeedRVA)},
+		{name: "static low-speed suffix", start: int(curlStaticLowSpeedRVA + 4), end: 0x17a3a90},
+		{name: "connect/DNS timeout prefix", start: 0x179d0a0, end: int(curlConnectTimeoutRVA)},
+		{name: "connect/DNS timeout middle", start: int(curlConnectTimeoutRVA + 4), end: int(curlDNSCacheTimeoutRVA)},
+		{name: "connect/DNS timeout suffix", start: int(curlDNSCacheTimeoutRVA + 4), end: 0x179d0d0},
 	} {
 		if guard.end > len(original) {
 			return fmt.Errorf("ipa: package: guard window [%#x,%#x) exceeds executable size", guard.start, guard.end)

@@ -212,6 +212,13 @@ public final class Raspberry {
         } catch (Throwable t) {
             Log.w("raspberry", "map-recovery skipped " + t.getClass().getSimpleName());
         }
+        try {
+            if (!installCurlTuning(endpoint.cdn())) {
+                Log.w("raspberry", "curl-tuning not installed");
+            }
+        } catch (Throwable t) {
+            Log.w("raspberry", "curl-tuning skipped " + t.getClass().getSimpleName());
+        }
         installQol(application);
     }
 
@@ -427,6 +434,7 @@ public final class Raspberry {
     private static native boolean installNative(String host, int[] ports);
     private static native boolean nativeSetAuthUuid(String uuid);
     private static native boolean installMapRecovery(String filesDir);
+    private static native boolean installCurlTuning(String cdnHost);
     private static native boolean installQolShopScrollbar();
     private static native boolean nativeOnReauthComplete(long epoch, String uuid);
 

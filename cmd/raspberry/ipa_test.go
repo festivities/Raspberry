@@ -125,6 +125,8 @@ func TestIPAPatchUsage(t *testing.T) {
 		"bad port format":  append(append([]string(nil), base...), "--port", "443"),
 		"bad port zero":    append(append([]string(nil), base...), "--port", "443=0"),
 		"bad endpoint":     append(append([]string(nil), base...), "--endpoint", "198.18.0.1"),
+		"bad cdn ip":       append(append([]string(nil), base...), "--cdn-host", "203.0.113.10"),
+		"bad cdn line":     append(append([]string(nil), base...), "--cdn-host", "play-static.line-scdn.net"),
 		"unknown flag":     append(append([]string(nil), base...), "--apk", fakeIPA),
 		"extra arg":        append(append([]string(nil), base...), "junk"),
 	}

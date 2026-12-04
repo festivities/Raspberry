@@ -69,7 +69,7 @@ func (m portMap) Set(s string) error {
 
 // descriptorAsset validates the operator input through the shared parser and
 // returns the canonical asset bytes (struct field order, no whitespace).
-func descriptorAsset(host string, ports map[int]int) (descriptor.Descriptor, []byte, error) {
+func descriptorAsset(host, cdn string, ports map[int]int) (descriptor.Descriptor, []byte, error) {
 	req := map[string]any{"v": 1, "host": host}
 	if len(ports) > 0 {
 		raw := make(map[string]int, len(ports))
@@ -77,6 +77,9 @@ func descriptorAsset(host string, ports map[int]int) (descriptor.Descriptor, []b
 			raw[strconv.Itoa(orig)] = dest
 		}
 		req["ports"] = raw
+	}
+	if cdn != "" {
+		req["cdn"] = cdn
 	}
 	b, err := json.Marshal(req)
 	if err != nil {
@@ -113,6 +116,7 @@ func cmdPatch(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	apkPath := fs.String("apk", "", "pristine baseline APK")
 	host := fs.String("endpoint", "", "endpoint host (DNS name or IPv4 literal)")
+	cdnHost := fs.String("cdn-host", "", "optional DNS host for direct HTTPS static-asset CDN routing on port 443")
 	ports := portMap{}
 	fs.Var(ports, "port", "repeatable <client-port>=<endpoint-port>; client ports 80, 443, 10000, 10123")
 	pin := fs.String("dev-pin-sha256", "", "embed a developer certificate pin (64 hex, lab only)")
@@ -158,7 +162,7 @@ func cmdPatch(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 	}
-	_, asset, err := descriptorAsset(*host, ports)
+	_, asset, err := descriptorAsset(*host, *cdnHost, ports)
 	if err != nil {
 		fmt.Fprintf(stderr, "raspberry patch: %v\n", err)
 		return 2

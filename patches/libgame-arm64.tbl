@@ -36,6 +36,29 @@ window 0x1cab8dc f30b00f9130040f9de1c3694d8213694e10300aae00313aaf30b40f9fd7bc2a
 window 0x1ceee3c 20030034
 window 0x1ceef00 f35341a9f55b42a9fd7bc3a8
 edit 0x1ceef0c 97e8fe17 70f2fe17 no-cookie non-COPPA SetEndLoading tail to createGuestAccount (popup tag 13)
+
+# ADIGetRequest::_BeginCall (0x2a04018) static low-speed timeout: MOV W2, #2 -> #15.
+window 0x2a04088 e00314aa01008052a200805267050094e00314aa
+edit 0x2a0409c 42008052 e2018052 ADIGetRequest::_BeginCall static low-speed time 2s -> 15s
+window 0x2a040a0 0104805247050094
+
+# ADIRequest::_BeginCall (0x2a050f4) connect timeout 5s -> 15s and DNS cache TTL 5s -> 240s.
+window 0x2a05118 e00301aa614200912ef6ff97400d0035
+edit 0x2a05128 a10080d2 e10180d2 ADIRequest::_BeginCall connect timeout 5s -> 15s
+window 0x2a0512c e00314aa3cf6ff97
+edit 0x2a05134 a10080d2 011e80d2 ADIRequest::_BeginCall DNS cache TTL 5s -> 240s
+window 0x2a05138 e00314aa45f6ff97
+
+# ADIRequest::ADIRequest (0x2a0563c) default low-speed timeout: MOV W0, #5 -> #15.
+window 0x2a05730 4000805260c60079
+edit 0x2a05738 a0008052 e0018052 ADIRequest::ADIRequest default low-speed time 5s -> 15s
+window 0x2a0573c 7fc2007960ca0079000480527f5600f9
+
+# ADIManager::ADIManager (0x2a08db8) parallel download pool + CHttpDownloader gate: MOV W2, #8 -> #32.
+window 0x2a09008 0800679ec20e00f9c21200f9
+edit 0x2a09014 02018052 02048052 ADIManager::ADIManager parallel download concurrency 8 -> 32
+window 0x2a09018 df0a00b9df0a00f9df1600f9a2da00b9
+
 window 0x2f9801c 00f8f8
 edit 0x2f9801f 00 f8 state-4 jump-table byte
 window 0x2f98020 00

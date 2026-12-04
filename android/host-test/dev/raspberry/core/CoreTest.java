@@ -562,6 +562,9 @@ public final class CoreTest {
     private static void descriptor() {
         Descriptor d = Descriptor.parse("{\"v\":1,\"host\":\"Cherry.Example\",\"note\":\"supersecretvalue\"}");
         check(d.host().equals("cherry.example"), "host-lower");
+        check(d.cdn().equals(""), "cdn-default-empty");
+        Descriptor withCdn = Descriptor.parse("{\"v\":1,\"host\":\"Cherry.Example\",\"cdn\":\"CDN.Example.ORG\"}");
+        check(withCdn.cdn().equals("cdn.example.org"), "cdn-lower");
         check(d.port(80) == 80 && d.port(443) == 443 && d.port(10000) == 10000 && d.port(10123) == 10123, "identity");
         check(!d.toString().contains("supersecretvalue"), "no-secret-tostring");
         int[] ports = d.nativePorts();
@@ -581,6 +584,16 @@ public final class CoreTest {
         bad("{\"v\":1}", "missing-host");
         bad("", "empty");
         bad("{\"v\":1,\"host\":\"user@h.example\"}", "host-userinfo");
+        bad("{\"v\":1,\"host\":\"h.example\",\"cdn\":\"\"}", "cdn-empty");
+        bad("{\"v\":1,\"host\":\"h.example\",\"cdn\":null}", "cdn-null");
+        bad("{\"v\":1,\"host\":\"h.example\",\"cdn\":123}", "cdn-num");
+        bad("{\"v\":1,\"host\":\"h.example\",\"cdn\":\"203.0.113.10\"}", "cdn-ip");
+        bad("{\"v\":1,\"host\":\"h.example\",\"cdn\":\"198.18.0.1\"}", "cdn-marker");
+        bad("{\"v\":1,\"host\":\"h.example\",\"cdn\":\"cdn.example.\"}", "cdn-dot");
+        bad("{\"v\":1,\"host\":\"h.example\",\"cdn\":\"https://cdn.example\"}", "cdn-url");
+        bad("{\"v\":1,\"host\":\"h.example\",\"cdn\":\"play-static.line-scdn.net\"}", "cdn-line-static");
+        bad("{\"v\":1,\"host\":\"h.example\",\"cdn\":\"obs.line-apps.com\"}", "cdn-line-obs");
+        bad("{\"v\":1,\"host\":\"h.example\",\"cdn\":\"lan3rd.line.me\"}", "cdn-line-exact");
         check(message("{\"v\":2,\"token\":\"supersecretvalue\"}").indexOf("supersecretvalue") < 0, "error-leak");
     }
 
@@ -588,8 +601,8 @@ public final class CoreTest {
         Locale original = Locale.getDefault();
         try {
             Locale.setDefault(new Locale("tr", "TR"));
-            Descriptor d = Descriptor.parse("{\"v\":1,\"host\":\"ASCII.EXAMPLE\"}");
-            check(d.host().equals("ascii.example"), "host-turkish");
+            Descriptor d = Descriptor.parse("{\"v\":1,\"host\":\"ASCII.EXAMPLE\",\"cdn\":\"CDN.ASCII.EXAMPLE\"}");
+            check(d.host().equals("ascii.example") && d.cdn().equals("cdn.ascii.example"), "host-turkish");
             check(WebRewrite.rewrite("https://NOTICE2.LINE.ME/Ab%2F?q=I%20#f%2F", d).equals("https://ascii.example/Ab%2F?q=I%20#f%2F"), "rewrite-turkish");
             NoticeRewrite.Route route = NoticeRewrite.route("HTTPS://PLAY.NAVER.JP./v1", d);
             check(route.routed() && route.url().equals("HTTPS://ascii.example/v1"), "notice-turkish");

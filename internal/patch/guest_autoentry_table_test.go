@@ -12,7 +12,7 @@ import (
 
 func TestGuestAutoEntryTables(t *testing.T) {
 	arm64 := mustLoad(t, "patches/libgame-arm64.tbl")
-	if len(arm64.Edits) != 11 || len(arm64.Windows) != 14 {
+	if len(arm64.Edits) != 16 || len(arm64.Windows) != 23 {
 		t.Fatalf("arm64 edits/windows = %d/%d", len(arm64.Edits), len(arm64.Windows))
 	}
 	assertTableEdit(t, arm64, 0x1ceef0c, "97e8fe17", "70f2fe17", "createGuestAccount")
@@ -25,7 +25,7 @@ func TestGuestAutoEntryTables(t *testing.T) {
 	assertTableWindow(t, arm64, 0x18d7818, "0029201e1020211e60ba00bd8c010054")
 
 	armv7 := mustLoad(t, "patches/libgame-armv7.tbl")
-	if len(armv7.Edits) != 10 || len(armv7.Windows) != 12 {
+	if len(armv7.Edits) != 15 || len(armv7.Windows) != 21 {
 		t.Fatalf("armv7 edits/windows = %d/%d", len(armv7.Edits), len(armv7.Windows))
 	}
 	assertTableEdit(t, armv7, 0x127a930, "e9f792bc", "eaf74cbe", "createGuestAccount")
@@ -117,6 +117,81 @@ func TestSquareMapTimeoutDecoded(t *testing.T) {
 	}
 	if hw1New != 0xeef3 || hw2New != 0x7a0e {
 		t.Fatalf("armv7 replacement VMOV.F32 = %04x %04x, want eef3 7a0e (s15, #30.0)", hw1New, hw2New)
+	}
+}
+
+func TestCurlTuningAndConcurrencyDecoded(t *testing.T) {
+	arm64 := mustLoad(t, "patches/libgame-arm64.tbl")
+	type arm64MovCase struct {
+		name      string
+		off       int64
+		is64      bool
+		wantRd    uint32
+		wantStock uint32
+		wantNew   uint32
+	}
+	decodeARM64MovZ := func(b []byte) (is64 bool, rd, imm uint32, ok bool) {
+		if len(b) != 4 {
+			return false, 0, 0, false
+		}
+		w := binary.LittleEndian.Uint32(b)
+		if w&0x7fe00000 != 0x52800000 {
+			return false, 0, 0, false
+		}
+		return (w >> 31) != 0, w & 0x1f, (w >> 5) & 0xffff, true
+	}
+	for _, tc := range []arm64MovCase{
+		{"static low-speed", 0x2a0409c, false, 2, 2, 15},
+		{"connect timeout", 0x2a05128, true, 1, 5, 15},
+		{"dns cache ttl", 0x2a05134, true, 1, 5, 240},
+		{"default low-speed", 0x2a05738, false, 0, 5, 15},
+		{"download concurrency", 0x2a09014, false, 2, 8, 32},
+	} {
+		ed := findTableEdit(t, arm64, tc.off)
+		is64, rd, imm, ok := decodeARM64MovZ(ed.Expected)
+		if !ok || is64 != tc.is64 || rd != tc.wantRd || imm != tc.wantStock {
+			t.Fatalf("arm64 %s stock MOVZ = (ok=%v 64=%v r%d #%d)", tc.name, ok, is64, rd, imm)
+		}
+		is64, rd, imm, ok = decodeARM64MovZ(ed.Replacement)
+		if !ok || is64 != tc.is64 || rd != tc.wantRd || imm != tc.wantNew {
+			t.Fatalf("arm64 %s patched MOVZ = (ok=%v 64=%v r%d #%d)", tc.name, ok, is64, rd, imm)
+		}
+	}
+
+	armv7 := mustLoad(t, "patches/libgame-armv7.tbl")
+	decodeThumbMovS := func(b []byte) (rd, imm uint16, ok bool) {
+		if len(b) != 2 {
+			return 0, 0, false
+		}
+		hw := binary.LittleEndian.Uint16(b)
+		if hw&0xf800 != 0x2000 {
+			return 0, 0, false
+		}
+		return (hw >> 8) & 0x7, hw & 0xff, true
+	}
+	type armv7MovCase struct {
+		name      string
+		off       int64
+		wantRd    uint16
+		wantStock uint16
+		wantNew   uint16
+	}
+	for _, tc := range []armv7MovCase{
+		{"static low-speed", 0x192788a, 2, 2, 15},
+		{"connect timeout", 0x1928024, 1, 5, 15},
+		{"dns cache ttl", 0x192802c, 1, 5, 240},
+		{"default low-speed", 0x1928314, 2, 5, 15},
+		{"download concurrency", 0x1929ea4, 3, 8, 32},
+	} {
+		ed := findTableEdit(t, armv7, tc.off)
+		rd, imm, ok := decodeThumbMovS(ed.Expected)
+		if !ok || rd != tc.wantRd || imm != tc.wantStock {
+			t.Fatalf("armv7 %s stock MOVS = (ok=%v r%d #%d)", tc.name, ok, rd, imm)
+		}
+		rd, imm, ok = decodeThumbMovS(ed.Replacement)
+		if !ok || rd != tc.wantRd || imm != tc.wantNew {
+			t.Fatalf("armv7 %s patched MOVS = (ok=%v r%d #%d)", tc.name, ok, rd, imm)
+		}
 	}
 }
 
