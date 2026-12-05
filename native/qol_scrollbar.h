@@ -5,9 +5,10 @@
  * Optional QoL patch "shop-scrollbar": put the Closet's draggable page bar
  * (the game's own NaPageScrollBar, "CURRENT / LAST") under the item grids of
  * the Interior, Fashion, Face, Minipet, Remodeling, Model House (interior set)
- * and Dye base-item shops. Platform-neutral core; the Android and iOS glue
- * fill the layout and stock pointers, publish them with rb_qsb_configure, then
- * point the game's slots at the rb_qsb_hook_* functions.
+ * and Dye base-item shops, and of My Room's Room Edit item list.
+ * Platform-neutral core; the Android and iOS glue fill the layout and stock
+ * pointers, publish them with rb_qsb_configure, then point the game's slots at
+ * the rb_qsb_hook_* functions.
  *
  * Only the game thread calls the hooks. Nothing here changes compatibility,
  * routing, sign-in or server traffic.
@@ -25,6 +26,7 @@ enum {
     RB_QSB_REMODELING,
     RB_QSB_MODELHOUSE,
     RB_QSB_DYEBASE,
+    RB_QSB_ROOMEDIT,
     RB_QSB_SHOP_N
 };
 
@@ -97,6 +99,7 @@ void rb_qsb_hook_minipet(void *delegate, void *view);
 void rb_qsb_hook_remodeling(void *delegate, void *view);
 void rb_qsb_hook_modelhouse(void *delegate, void *view);
 void rb_qsb_hook_dyebase(void *delegate, void *view);
+void rb_qsb_hook_roomedit(void *delegate, void *view);
 /* Replacement for NaPageScrollBar's CCTouchDelegate ccTouchBegan slot. */
 bool rb_qsb_hook_touch_began(void *sub, void *touch, void *event);
 

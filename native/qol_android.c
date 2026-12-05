@@ -66,10 +66,11 @@ enum {
     SLOT_REMODELING,
     SLOT_MODELHOUSE,
     SLOT_DYEBASE,
+    SLOT_ROOMEDIT,
     SLOT_TOUCH,
     SLOT_N
 };
-_Static_assert(SLOT_DYEBASE == RB_QSB_DYEBASE && SLOT_TOUCH == RB_QSB_SHOP_N, "slot order");
+_Static_assert(SLOT_ROOMEDIT == RB_QSB_ROOMEDIT && SLOT_TOUCH == RB_QSB_SHOP_N, "slot order");
 
 /* .data.rel.ro vtable slots: each shop's table-delegate scrollViewDidScroll
  * (a this-adjusting thunk; the Dye base shop's CCTableViewDelegateDx slot still
@@ -102,6 +103,9 @@ static const struct {
     {0x39f1e18, 0x1692764,
      "_ZN4arts21CCTableViewDelegateDx19scrollViewDidScrollEPN7cocos2d9extension12CCScrollViewE",
      (void *)rb_qsb_hook_dyebase},
+    {0x3a36040, 0x20953c4,
+     "_ZThn376_N17NaMyRoomEditLayer19scrollViewDidScrollEPN7cocos2d9extension12CCScrollViewE",
+     (void *)rb_qsb_hook_roomedit},
     {0x3a3aaf8, 0x20f962c,
      "_ZThn304_N15NaPageScrollBar12ccTouchBeganEPN7cocos2d7CCTouchEPNS0_7CCEventE",
      (void *)rb_qsb_hook_touch_began},
@@ -128,6 +132,7 @@ static const rb_qsb_layout k_layout = {
         {0x310, 0x368, RB_QSB_BELOW},  /* NaRemodelingShopLayer */
         {0x2f8, 0x318, RB_QSB_ABOVE},  /* NaInteriorSetShopLayer (Model House) */
         {0x2f8, 0, RB_QSB_BELOW},      /* NaDyeBaseItemShopLayer, arts::CPageViewDx */
+        {0x178, 0x218, RB_QSB_INSIDE}, /* NaMyRoomEditLayer (Room Edit) */
     },
 };
 

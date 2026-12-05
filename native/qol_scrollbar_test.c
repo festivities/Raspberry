@@ -51,6 +51,7 @@ static const rb_qsb_layout k_layout = {
         {784, 872, RB_QSB_BELOW},
         {760, 792, RB_QSB_ABOVE},
         {760, 0, RB_QSB_BELOW},
+        {376, 536, RB_QSB_INSIDE},
     },
 };
 
@@ -404,6 +405,23 @@ static void test_new_shops(void) {
         AT(other, k_layout.tv_paging, uint8_t) = 1;
         rb_qsb_hook_modelhouse(w.delegate, other);
         check(n_shop == 1 && n_create == 0, "model house other table ignored");
+    }
+
+    /* Room Edit: the list sits on the bottom button bar: track inside its bottom
+     * edge, and the sub-category strip (same delegate) is ignored. */
+    w = make_world(RB_QSB_ROOMEDIT);
+    reset_counts();
+    rb_qsb_hook_roomedit(w.delegate, w.table);
+    bar = last_bar;
+    check(n_shop == 1 && bar && bar->pos[0] == 10.0f && bar->pos[1] == 80.0f && n_builtin == 1,
+          "room edit track inside list bottom");
+    reset_counts();
+    {
+        fake *strip = new_fake();
+        f_add(w.parent, strip, 0, 506);
+        AT(strip, k_layout.tv_paging, uint8_t) = 1;
+        rb_qsb_hook_roomedit(w.delegate, strip);
+        check(n_shop == 1 && n_create == 0, "room edit sub-category strip ignored");
     }
 }
 

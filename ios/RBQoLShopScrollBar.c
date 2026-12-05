@@ -50,15 +50,17 @@ enum {
     SLOT_REMODELING,
     SLOT_MODELHOUSE,
     SLOT_DYEBASE,
+    SLOT_ROOMEDIT,
     SLOT_TOUCH,
     SLOT_N
 };
-_Static_assert(SLOT_DYEBASE == RB_QSB_DYEBASE && SLOT_TOUCH == RB_QSB_SHOP_N, "slot order");
+_Static_assert(SLOT_ROOMEDIT == RB_QSB_ROOMEDIT && SLOT_TOUCH == RB_QSB_SHOP_N, "slot order");
 
 /* __DATA,__const vtable slots: each shop's table-delegate scrollViewDidScroll
  * (a shared empty function on iOS; Minipet +0x310, Remodeling +0x318, Model
- * House +0x300, Dye base CCTableViewDelegateDx +0x300), and NaPageScrollBar's
- * CCTouchDelegate (+0x130) ccTouchBegan thunk. Order matches RB_QSB_*. */
+ * House +0x300, Dye base CCTableViewDelegateDx +0x300, Room Edit +0x178), and
+ * NaPageScrollBar's CCTouchDelegate (+0x130) ccTouchBegan thunk. Order
+ * matches RB_QSB_*. */
 static const struct {
     uintptr_t slot_rva;
     uintptr_t expect_rva;
@@ -70,6 +72,7 @@ static const struct {
     {0x1F4FC20, 0x6C58},
     {0x1EE9A40, 0x6C58},
     {0x1E32770, 0x6C58},
+    {0x1D5EEB8, 0x6C58},
     {0x1F14028, 0xC0B46C},
 };
 
@@ -81,6 +84,7 @@ static void *const k_hook[SLOT_N] = {
     (void *)rb_qsb_hook_remodeling,
     (void *)rb_qsb_hook_modelhouse,
     (void *)rb_qsb_hook_dyebase,
+    (void *)rb_qsb_hook_roomedit,
     (void *)rb_qsb_hook_touch_began,
 };
 
@@ -107,6 +111,7 @@ static const rb_qsb_layout k_layout = {
         {0x318, 0x3D0, RB_QSB_BELOW},  /* Remodeling */
         {0x300, 0x320, RB_QSB_ABOVE},  /* Model House (interior set) */
         {0x300, 0, RB_QSB_BELOW},      /* Dye base items, arts::CPageViewDx */
+        {0x178, 0x208, RB_QSB_INSIDE}, /* Room Edit (NaMyRoomEditLayer) */
     },
 };
 

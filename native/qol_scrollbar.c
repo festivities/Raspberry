@@ -274,6 +274,10 @@ void rb_qsb_hook_dyebase(void *delegate, void *view) {
     on_scroll(RB_QSB_DYEBASE, delegate, view);
 }
 
+void rb_qsb_hook_roomedit(void *delegate, void *view) {
+    on_scroll(RB_QSB_ROOMEDIT, delegate, view);
+}
+
 static bool shown_on_screen(void *n) {
     int depth;
     for (depth = 0; n && depth < QSB_MAX_DEPTH; depth++, n = node_parent(n)) {
