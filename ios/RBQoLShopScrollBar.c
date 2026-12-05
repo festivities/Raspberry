@@ -20,6 +20,8 @@ enum {
     FN_TABLE_SET_PAGE,
     FN_TABLE_SHOW_BUILTIN_BAR,
     FN_MIN_OFFSET,
+    FN_PAGER_SET_PAGE,
+    FN_PAGER_PAGE_COUNT,
     FN_N
 };
 
@@ -33,13 +35,30 @@ static const uintptr_t k_fn_rva[FN_N] = {
     0x1944164, /* arts::CTableView::SetPage(int,bool) */
     0x1944B8C, /* arts::CTableView::SetVisibleScrollBar(bool) */
     0x1556534, /* cocos2d::extension::CCScrollView::minContainerOffset */
+    0x1969404, /* arts::CPageViewDx::setPage(int,bool) */
+    0x196960C, /* arts::CPageViewDx::getMaxPageCount */
 };
 
-enum { SLOT_INTERIOR = 0, SLOT_FASHION, SLOT_FACE, SLOT_TOUCH, SLOT_N };
+/* arts::CPageViewDx primary vtable address point (__DATA,__const). */
+static const uintptr_t k_pager_vtable_rva = 0x2037D20;
 
-/* __DATA,__const vtable slots: each shop's CCTableViewDelegate (+0x310)
- * scrollViewDidScroll (a shared empty function on iOS), and NaPageScrollBar's
- * CCTouchDelegate (+0x130) ccTouchBegan thunk. */
+enum {
+    SLOT_INTERIOR = 0,
+    SLOT_FASHION,
+    SLOT_FACE,
+    SLOT_MINIPET,
+    SLOT_REMODELING,
+    SLOT_MODELHOUSE,
+    SLOT_DYEBASE,
+    SLOT_TOUCH,
+    SLOT_N
+};
+_Static_assert(SLOT_DYEBASE == RB_QSB_DYEBASE && SLOT_TOUCH == RB_QSB_SHOP_N, "slot order");
+
+/* __DATA,__const vtable slots: each shop's table-delegate scrollViewDidScroll
+ * (a shared empty function on iOS; Minipet +0x310, Remodeling +0x318, Model
+ * House +0x300, Dye base CCTableViewDelegateDx +0x300), and NaPageScrollBar's
+ * CCTouchDelegate (+0x130) ccTouchBegan thunk. Order matches RB_QSB_*. */
 static const struct {
     uintptr_t slot_rva;
     uintptr_t expect_rva;
@@ -47,6 +66,10 @@ static const struct {
     {0x1E57FA0, 0x6C58},
     {0x1F848F0, 0x6C58},
     {0x1E5EA70, 0x6C58},
+    {0x1F504E0, 0x6C58},
+    {0x1F4FC20, 0x6C58},
+    {0x1EE9A40, 0x6C58},
+    {0x1E32770, 0x6C58},
     {0x1F14028, 0xC0B46C},
 };
 
@@ -54,6 +77,10 @@ static void *const k_hook[SLOT_N] = {
     (void *)rb_qsb_hook_interior,
     (void *)rb_qsb_hook_fashion,
     (void *)rb_qsb_hook_face,
+    (void *)rb_qsb_hook_minipet,
+    (void *)rb_qsb_hook_remodeling,
+    (void *)rb_qsb_hook_modelhouse,
+    (void *)rb_qsb_hook_dyebase,
     (void *)rb_qsb_hook_touch_began,
 };
 
@@ -69,9 +96,18 @@ static const rb_qsb_layout k_layout = {
     .sb_count = 0x354,
     .sb_drag = 0x358,
     .sb_rect = 0x360,
+    .pv_dir = 0x188,
+    .pv_cur_page = 0x368,
     .sb_touch_sub = 0x130,
-    .shop_delegate = 0x310,
-    .shop_table = {0x348, 0x350, 0x340},
+    .shop = {
+        {0x310, 0x348, RB_QSB_BELOW},  /* Interior */
+        {0x310, 0x350, RB_QSB_BELOW},  /* Fashion */
+        {0x310, 0x340, RB_QSB_INSIDE}, /* Face */
+        {0x310, 0x348, RB_QSB_BELOW},  /* Minipet */
+        {0x318, 0x3D0, RB_QSB_BELOW},  /* Remodeling */
+        {0x300, 0x320, RB_QSB_ABOVE},  /* Model House (interior set) */
+        {0x300, 0, RB_QSB_BELOW},      /* Dye base items, arts::CPageViewDx */
+    },
 };
 
 static int g_installed;
@@ -99,6 +135,9 @@ int rb_ios_qol_shop_scrollbar_install(const rb_ios_qol_image *img) {
         }
         fn[i] = (void *)(img->base + k_fn_rva[i]);
     }
+    if (!inside(img->data_rva, img->data_size, k_pager_vtable_rva, sizeof(void *))) {
+        return -1;
+    }
     for (i = 0; i < SLOT_N; i++) {
         if (!inside(img->data_rva, img->data_size, k_slot[i].slot_rva, sizeof(void *)) ||
             (k_slot[i].slot_rva % sizeof(void *)) != 0 ||
@@ -121,9 +160,12 @@ int rb_ios_qol_shop_scrollbar_install(const rb_ios_qol_image *img) {
     stock.table_set_page = (void (*)(void *, int, bool))fn[FN_TABLE_SET_PAGE];
     stock.table_show_builtin_bar = (void (*)(void *, bool))fn[FN_TABLE_SHOW_BUILTIN_BAR];
     stock.min_offset = (rb_qsb_point_ret(*)(void *))fn[FN_MIN_OFFSET];
-    stock.shop_scroll[RB_QSB_INTERIOR] = (void (*)(void *, void *))orig[SLOT_INTERIOR];
-    stock.shop_scroll[RB_QSB_FASHION] = (void (*)(void *, void *))orig[SLOT_FASHION];
-    stock.shop_scroll[RB_QSB_FACE] = (void (*)(void *, void *))orig[SLOT_FACE];
+    stock.pager_set_page = (void (*)(void *, int, bool))fn[FN_PAGER_SET_PAGE];
+    stock.pager_page_count = (int (*)(void *))fn[FN_PAGER_PAGE_COUNT];
+    stock.pager_vtable = (const void *)(img->base + k_pager_vtable_rva);
+    for (i = 0; i < RB_QSB_SHOP_N; i++) {
+        stock.shop_scroll[i] = (void (*)(void *, void *))orig[i];
+    }
     stock.touch_began = (bool (*)(void *, void *, void *))orig[SLOT_TOUCH];
     rb_qsb_configure(&k_layout, &stock);
 

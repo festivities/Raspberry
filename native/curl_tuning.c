@@ -121,6 +121,13 @@ int rb_curl_rewrite_static_url(const char *url, const char *cdn_host, char *out,
         }
     }
 
+    /* Notice manifests and notice.json2 stay on the endpoint (Cherry's
+     * server-full popup matches the setInitConf client address; the CDN is
+     * reached over IPv6 and the endpoint over IPv4). */
+    if (strncmp(tail, "/notice/", 8) == 0 || strncmp(tail, "/img/read/notice/", 17) == 0) {
+        return 0;
+    }
+
     if (tail_len == 0 || tail[0] != '/') {
         need_slash = 1;
     }

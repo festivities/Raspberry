@@ -24,10 +24,22 @@ static void test_rewrite_matches(void) {
           "https play-static.line-scdn.net");
 
     rc = rb_curl_rewrite_static_url(
-        "http://play-static.line-scdn.net/img/read/notice/ios/checkresource2.json",
+        "http://play-static.line-scdn.net/img/read/arts_ui_en_3/ui.plist",
         "cdn.example.org", out, sizeof out);
-    check(rc == 1 && strcmp(out, "https://cdn.example.org/img/read/notice/ios/checkresource2.json") == 0,
+    check(rc == 1 && strcmp(out, "https://cdn.example.org/img/read/arts_ui_en_3/ui.plist") == 0,
           "http iOS /img/read/ promoted to https");
+
+    rc = rb_curl_rewrite_static_url(
+        "https://play-static.line-scdn.net/arts_item_notice_1/notice/dp.png",
+        "cdn.example.org", out, sizeof out);
+    check(rc == 1 && strcmp(out, "https://cdn.example.org/arts_item_notice_1/notice/dp.png") == 0,
+          "path merely containing notice is rewritten");
+
+    rc = rb_curl_rewrite_static_url(
+        "http://play-static.line-scdn.net/img/read/arts_notice/x.png",
+        "cdn.example.org", out, sizeof out);
+    check(rc == 1 && strcmp(out, "https://cdn.example.org/img/read/arts_notice/x.png") == 0,
+          "/img/read/ path with notice prefix but no slash is rewritten");
 
     rc = rb_curl_rewrite_static_url(
         "HTTP://PLAY-STATIC.LINE-APPS.COM:80/img/read/world/2212231000.mworldpack",
@@ -75,6 +87,11 @@ static void test_rewrite_skips(void) {
         "ftp://play-static.line-scdn.net/x.png",
         "https://play-static.line-scdn.net../x.png",
         "https://play-static.line-scdn.net/x\r\n",
+        "https://play-static.line-scdn.net/notice/adr/checkresource2.json",
+        "https://play-static.line-scdn.net/notice/notice.json2",
+        "http://play-static.line-scdn.net/img/read/notice/ios/checkresource2.json",
+        "http://play-static.line-scdn.net/img/read/notice/notice.json2",
+        "https://play-static.line-apps.com/notice/notice.json2?t=1",
         "",
     };
     size_t i;

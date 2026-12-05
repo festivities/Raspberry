@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"unicode/utf16"
@@ -15,7 +16,27 @@ import (
 const (
 	stockDisplayNameLine = "\t<key>CFBundleDisplayName</key>\n\t<string>LINE PLAY</string>\n"
 	stockBundleNameLine  = "\t<key>CFBundleName</key>\n\t<string>LINE PLAY</string>\n"
+	stockBundleIDLine    = "\t<key>CFBundleIdentifier</key>\n\t<string>" + BundleIdentifier + "</string>\n"
 )
+
+// bundleIDRE is the bundle ID shape: at least two dot-separated, non-empty
+// segments of ASCII letters, digits and hyphens.
+var bundleIDRE = regexp.MustCompile(`^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$`)
+
+// ValidateBundleID checks an optional --bundle-id. Empty keeps the stock ID.
+// Errors never echo the input.
+func ValidateBundleID(id string) error {
+	if id == "" {
+		return nil
+	}
+	if len(id) > 127 || !bundleIDRE.MatchString(id) {
+		return errors.New("--bundle-id must be at most 127 ASCII characters: at least two dot-separated segments of letters, digits and hyphens")
+	}
+	if strings.EqualFold(id, BundleIdentifier) {
+		return errors.New("--bundle-id must differ from the stock bundle ID " + BundleIdentifier)
+	}
+	return nil
+}
 
 var infoPlistStringsPaths = [...]string{
 	"Payload/LINEPlay_Store.app/Base.lproj/InfoPlist.strings",
@@ -29,7 +50,8 @@ var infoPlistStringsPaths = [...]string{
 // IdentityOptions controls optional display-name overrides applied during IPA
 // packaging. Empty fields preserve stock values.
 type IdentityOptions struct {
-	Rename string // optional CFBundleDisplayName + CFBundleName (+ localized InfoPlist.strings)
+	Rename   string // optional CFBundleDisplayName + CFBundleName (+ localized InfoPlist.strings)
+	BundleID string // optional CFBundleIdentifier (--bundle-id)
 }
 
 // ValidateRename checks an optional display name for --rename.
@@ -73,6 +95,9 @@ func patchInfoPlist(plist []byte, opts IdentityOptions) ([]byte, error) {
 	if err := ValidateRename(opts.Rename); err != nil {
 		return nil, err
 	}
+	if err := ValidateBundleID(opts.BundleID); err != nil {
+		return nil, err
+	}
 	out, err := addSupportedDevices(plist)
 	if err != nil {
 		return nil, err
@@ -84,6 +109,12 @@ func patchInfoPlist(plist []byte, opts IdentityOptions) ([]byte, error) {
 			return nil, err
 		}
 		out, err = replaceExactOnce(out, stockBundleNameLine, "\t<key>CFBundleName</key>\n\t<string>"+esc+"</string>\n", "CFBundleName")
+		if err != nil {
+			return nil, err
+		}
+	}
+	if opts.BundleID != "" {
+		out, err = replaceExactOnce(out, stockBundleIDLine, "\t<key>CFBundleIdentifier</key>\n\t<string>"+opts.BundleID+"</string>\n", "CFBundleIdentifier")
 		if err != nil {
 			return nil, err
 		}

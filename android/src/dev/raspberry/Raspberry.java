@@ -265,6 +265,15 @@ public final class Raspberry {
     }
 
     /**
+     * FileProvider authority for this installed package. Falls back to the stock value only when no
+     * context has been captured yet.
+     */
+    public static String fileProviderAuthority(String stock) {
+        Context context = app;
+        return context == null ? stock : context.getPackageName() + ".provider";
+    }
+
+    /**
      * Replaces the stock edit-text clipPath. Stock subtracts the top inset from the bottom too, so a
      * field left at the screen bottom (no soft keyboard, e.g. emulator hardware keyboard) is clipped
      * invisible. Keep the stock top/left/right edges; drop only the bottom edge. With a soft keyboard

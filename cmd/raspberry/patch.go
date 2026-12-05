@@ -122,6 +122,7 @@ func cmdPatch(args []string, stdout, stderr io.Writer) int {
 	pin := fs.String("dev-pin-sha256", "", "embed a developer certificate pin (64 hex, lab only)")
 	qolFlag := fs.String("qol", qol.Default, "optional QoL patches: all, none, or a comma list (docs/qol.md)")
 	rename := fs.String("rename", "", "optional app display name (keeps stock package ID)")
+	applicationID := fs.String("application-id", "", "optional Android application ID; installs beside the original LINE PLAY with separate data")
 	outDir := fs.String("out", "", "absolute output directory outside every repository")
 	buildDir := fs.String("build", "build", "artifact tree: native/<abi>/, dex/, dexpatch/")
 	patchesDir := fs.String("patches", "patches", "patch table directory")
@@ -181,6 +182,10 @@ func cmdPatch(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "raspberry patch: %v\n", err)
 		return 2
 	}
+	if err := patch.ValidateApplicationID(*applicationID); err != nil {
+		fmt.Fprintf(stderr, "raspberry patch: %v\n", err)
+		return 2
+	}
 
 	// The input lock is the primary gate; nothing else is meaningful without it.
 	if err := baseline.Verify(*apkPath); err != nil {
@@ -200,6 +205,7 @@ func cmdPatch(args []string, stdout, stderr io.Writer) int {
 		pin:       pinBytes,
 		qol:       qol.Asset(qolIDs),
 		rename:    *rename,
+		appID:     *applicationID,
 		build:     art,
 		keystore:  *keystore,
 		alias:     *alias,
@@ -245,6 +251,7 @@ type buildRequest struct {
 	pin       []byte
 	qol       []byte
 	rename    string
+	appID     string // optional --application-id; also renames the resource table package
 	build     artifacts
 	keystore  string
 	alias     string
@@ -376,6 +383,10 @@ func buildAPK(ctx context.Context, req buildRequest, stdout io.Writer) error {
 		return err
 	}
 	manifest, err := read("AndroidManifest.xml")
+	var arsc []byte
+	if err == nil && req.appID != "" {
+		arsc, err = read("resources.arsc")
+	}
 	zr.Close()
 	if err != nil {
 		return err
@@ -388,9 +399,15 @@ func buildAPK(ctx context.Context, req buildRequest, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	newManifest, err := patch.PatchManifest(manifest, patch.ManifestOptions{Rename: req.rename})
+	newManifest, err := patch.PatchManifest(manifest, patch.ManifestOptions{Rename: req.rename, ApplicationID: req.appID})
 	if err != nil {
 		return err
+	}
+	var newArsc []byte
+	if req.appID != "" {
+		if newArsc, err = patch.RenameResourcePackage(arsc, patch.StockPackage, req.appID); err != nil {
+			return err
+		}
 	}
 
 	scratch, err := makeScratch()
@@ -434,6 +451,9 @@ func buildAPK(ctx context.Context, req buildRequest, stdout io.Writer) error {
 		"lib/armeabi-v7a/libgame.so": new32,
 		"classes3.dex":               classes3New,
 		"AndroidManifest.xml":        newManifest,
+	}
+	if newArsc != nil {
+		replacements["resources.arsc"] = newArsc // stays STORED: Repack keeps the entry's method
 	}
 	unsigned := filepath.Join(scratch, "unsigned.apk")
 	if err := apk.Repack(req.apk, unsigned, apk.Options{

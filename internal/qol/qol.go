@@ -12,7 +12,7 @@ import (
 
 // Known holds every QoL patch id, in resource order. See docs/qol.md.
 var Known = []string{
-	"shop-scrollbar", // Closet page bar on the Interior, Fashion and Face shop grids
+	"shop-scrollbar", // Closet page bar on the Interior, Fashion, Face, Minipet, Remodeling, Model House and Dye base-item shop grids
 }
 
 // Default is the --qol value when the flag is not given.

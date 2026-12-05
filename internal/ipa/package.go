@@ -138,6 +138,9 @@ func BuildPackageWithOptions(sourceIPA, dylib, endpointJSONRaw, qolList []byte, 
 	if err := ValidateRename(opts.Rename); err != nil {
 		return PackageResult{}, err
 	}
+	if err := ValidateBundleID(opts.BundleID); err != nil {
+		return PackageResult{}, err
+	}
 	if int64(len(sourceIPA)) != BaselineSize {
 		return PackageResult{}, fmt.Errorf("%w: size %d", ErrBaseline, len(sourceIPA))
 	}

@@ -313,3 +313,23 @@ func TestPatchRenameFlagValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestPatchApplicationIDFlagValidation(t *testing.T) {
+	dir := tempDir(t)
+	outDir := filepath.Join(dir, "out")
+	ks := filepath.Join(dir, "k.p12")
+	for _, bad := range []string{"jp.naver.lineplay.android", "single", "a..b", "a.b-c", "a.b\nc"} {
+		var out, errb bytes.Buffer
+		code := run([]string{
+			"patch", "--apk", filepath.Join(dir, "in.apk"),
+			"--endpoint", "cherry.example.org",
+			"--out", outDir,
+			"--keystore", ks,
+			"--password-env", "PW",
+			"--application-id", bad,
+		}, &out, &errb)
+		if code != 2 || !strings.Contains(errb.String(), "--application-id") {
+			t.Fatalf("bad application ID %q: code=%d stderr=%q", bad, code, errb.String())
+		}
+	}
+}
