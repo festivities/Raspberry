@@ -38,6 +38,8 @@ enum {
     FN_PAGER_SET_PAGE,
     FN_PAGER_PAGE_COUNT,
     FN_PAGER_VTABLE,
+    FN_PAGER_SHOW_BUILTIN_BAR,
+    FN_CIRCLESKIN_VTABLE,
     FN_N
 };
 
@@ -56,6 +58,8 @@ static const struct {
     {0x2b4b5b8, "_ZN4arts11CPageViewDx7setPageEib"},
     {0x2b4b08c, "_ZN4arts11CPageViewDx15getMaxPageCountEv"},
     {0x3b5d878, "_ZTVN4arts11CPageViewDxE"},
+    {0x2b52464, "_ZN4arts12CTableViewDx19setVisibleScrollBarEb"},
+    {0x3b14340, "_ZTV21NaCircleSkinShopLayer"},
 };
 
 enum {
@@ -67,15 +71,20 @@ enum {
     SLOT_MODELHOUSE,
     SLOT_DYEBASE,
     SLOT_ROOMEDIT,
+    SLOT_GARDENEDIT,
+    SLOT_CREATE,
+    SLOT_CIRCLESKIN,
     SLOT_TOUCH,
     SLOT_N
 };
-_Static_assert(SLOT_ROOMEDIT == RB_QSB_ROOMEDIT && SLOT_TOUCH == RB_QSB_SHOP_N, "slot order");
+_Static_assert(SLOT_CIRCLESKIN == RB_QSB_CIRCLESKIN && SLOT_TOUCH == RB_QSB_SHOP_N, "slot order");
 
-/* .data.rel.ro vtable slots: each shop's table-delegate scrollViewDidScroll
- * (a this-adjusting thunk; the Dye base shop's CCTableViewDelegateDx slot still
- * holds the shared default), and NaPageScrollBar's CCTouchDelegate (+0x130)
- * ccTouchBegan thunk. Slot order matches RB_QSB_* then the touch slot. */
+/* .data.rel.ro vtable slots, in RB_QSB_* order then the touch slot: each shop's
+ * table-delegate scrollViewDidScroll (a this-adjusting thunk; the Dye base and
+ * avatar-creation CCTableViewDelegateDx slots hold the shared default); for the
+ * Circle Skin Shop, whose grid has no delegate, arts::CPageViewDx's own
+ * CCScrollViewDelegate (+0x230) thunk, shared by every pager; and
+ * NaPageScrollBar's CCTouchDelegate (+0x130) ccTouchBegan thunk. */
 static const struct {
     uintptr_t slot_va;
     uintptr_t expect_va;
@@ -106,6 +115,15 @@ static const struct {
     {0x3a36040, 0x20953c4,
      "_ZThn376_N17NaMyRoomEditLayer19scrollViewDidScrollEPN7cocos2d9extension12CCScrollViewE",
      (void *)rb_qsb_hook_roomedit},
+    {0x39d5b18, 0x1f7f15c,
+     "_ZThn376_N21NaGardenSkinEditLayer19scrollViewDidScrollEPN7cocos2d9extension12CCScrollViewE",
+     (void *)rb_qsb_hook_gardenedit},
+    {0x38a7160, 0x1692764,
+     "_ZN4arts21CCTableViewDelegateDx19scrollViewDidScrollEPN7cocos2d9extension12CCScrollViewE",
+     (void *)rb_qsb_hook_create},
+    {0x3b5dec8, 0x2b55b34,
+     "_ZThn560_N4arts12CTableViewDx19scrollViewDidScrollEPN7cocos2d9extension12CCScrollViewE",
+     (void *)rb_qsb_hook_circleskin},
     {0x3a3aaf8, 0x20f962c,
      "_ZThn304_N15NaPageScrollBar12ccTouchBeganEPN7cocos2d7CCTouchEPNS0_7CCEventE",
      (void *)rb_qsb_hook_touch_began},
@@ -133,6 +151,9 @@ static const rb_qsb_layout k_layout = {
         {0x2f8, 0x318, RB_QSB_ABOVE},  /* NaInteriorSetShopLayer (Model House) */
         {0x2f8, 0, RB_QSB_BELOW},      /* NaDyeBaseItemShopLayer, arts::CPageViewDx */
         {0x178, 0x218, RB_QSB_INSIDE}, /* NaMyRoomEditLayer (Room Edit) */
+        {0x178, 0x198, RB_QSB_INSIDE}, /* NaGardenSkinEditLayer (Garden Edit) */
+        {0x308, 0, RB_QSB_INSIDE},     /* NaCreateLayer (avatar creation), arts::CPageViewDx */
+        {0x230, 0, RB_QSB_INSIDE},     /* NaCircleSkinShopLayer, arts::CPageViewDx (parent-checked) */
     },
 };
 
@@ -193,6 +214,8 @@ int rb_qol_shop_scrollbar_install(const struct rb_game_image *g) {
     stock.pager_set_page = (void (*)(void *, int, bool))fn[FN_PAGER_SET_PAGE];
     stock.pager_page_count = (int (*)(void *))fn[FN_PAGER_PAGE_COUNT];
     stock.pager_vtable = (const char *)fn[FN_PAGER_VTABLE] + 16; /* address point */
+    stock.pager_show_builtin_bar = (void (*)(void *, bool))fn[FN_PAGER_SHOW_BUILTIN_BAR];
+    stock.shop_parent_vt[RB_QSB_CIRCLESKIN] = (const char *)fn[FN_CIRCLESKIN_VTABLE] + 16;
     for (i = 0; i < RB_QSB_SHOP_N; i++) {
         stock.shop_scroll[i] = (void (*)(void *, void *))orig[i];
     }

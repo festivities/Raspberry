@@ -172,8 +172,21 @@ static void *attach(int shop, void *view, void *parent) {
     node_add(parent, bar, QSB_Z, RB_QSB_TAG);
     if (!is_pager(shop)) {
         g_s.table_show_builtin_bar(view, false);
+    } else if (g_s.pager_show_builtin_bar) {
+        g_s.pager_show_builtin_bar(view, false);
     }
     return bar;
+}
+
+/* A pager slot shared by every arts::CPageViewDx acts only on its shop's grid. */
+static bool parent_ok(int shop, void *view) {
+    const void *vt = g_s.shop_parent_vt[shop];
+    void *parent;
+    if (!vt) {
+        return true;
+    }
+    parent = node_parent(view);
+    return parent && AT(parent, 0, const void *) == vt;
 }
 
 static void sync(int shop, void *view) {
@@ -241,7 +254,7 @@ static void on_scroll(int shop, void *delegate, void *view) {
         if (AT((char *)delegate - s->delegate, s->table, void *) == view) {
             sync(shop, view);
         }
-    } else if (AT(view, 0, const void *) == g_s.pager_vtable) {
+    } else if (AT(view, 0, const void *) == g_s.pager_vtable && parent_ok(shop, view)) {
         sync(shop, view);
     }
 }
@@ -276,6 +289,18 @@ void rb_qsb_hook_dyebase(void *delegate, void *view) {
 
 void rb_qsb_hook_roomedit(void *delegate, void *view) {
     on_scroll(RB_QSB_ROOMEDIT, delegate, view);
+}
+
+void rb_qsb_hook_gardenedit(void *delegate, void *view) {
+    on_scroll(RB_QSB_GARDENEDIT, delegate, view);
+}
+
+void rb_qsb_hook_create(void *delegate, void *view) {
+    on_scroll(RB_QSB_CREATE, delegate, view);
+}
+
+void rb_qsb_hook_circleskin(void *delegate, void *view) {
+    on_scroll(RB_QSB_CIRCLESKIN, delegate, view);
 }
 
 static bool shown_on_screen(void *n) {

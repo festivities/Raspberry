@@ -52,6 +52,9 @@ static const rb_qsb_layout k_layout = {
         {760, 792, RB_QSB_ABOVE},
         {760, 0, RB_QSB_BELOW},
         {376, 536, RB_QSB_INSIDE},
+        {376, 408, RB_QSB_INSIDE},
+        {776, 0, RB_QSB_INSIDE},
+        {560, 0, RB_QSB_INSIDE},
     },
 };
 
@@ -184,6 +187,14 @@ static void s_ppage(void *pager, int page, bool animated) {
 static int s_pcount(void *pager) {
     return ((fake *)pager)->pages;
 }
+static int n_pbuiltin, last_pbuiltin;
+static void s_pbuiltin(void *pager, bool visible) {
+    (void)pager;
+    n_pbuiltin++;
+    last_pbuiltin = visible;
+}
+
+static void *g_circle_vt[80];
 
 static void setup_vt(void) {
     g_vt[VT_GET_SCALE_X / 8] = NULL;
@@ -436,11 +447,12 @@ static void test_pager(void) {
     AT(w.table, k_layout.tv_paging, uint8_t) = 0; /* pager has no CTableView paging byte */
     reset_counts();
     n_ppage = 0;
+    n_pbuiltin = 0;
     rb_qsb_hook_dyebase(w.delegate, w.table);
     bar = last_bar;
     check(n_shop == 1 && n_create == 1 && bar, "pager bar attached");
     check(last_fn == on_bar_pager && last_target == w.table, "pager callback targets pager");
-    check(n_builtin == 0, "pager builtin untouched");
+    check(n_builtin == 0 && n_pbuiltin == 1 && last_pbuiltin == 0, "pager thin bar hidden, table call unused");
     check(bar->pos[1] == 40.0f && last_count == 5 && bar->visible, "pager track under grid");
 
     AT(w.table, k_layout.pv_cur_page, int32_t) = 3;
@@ -473,6 +485,42 @@ static void test_pager(void) {
     check(n_create == 0, "vertical pager ignored");
 }
 
+static void test_new_pagers(void) {
+    world w;
+    fake *bar;
+
+    /* Garden Edit: the Room Edit layout. */
+    w = make_world(RB_QSB_GARDENEDIT);
+    reset_counts();
+    rb_qsb_hook_gardenedit(w.delegate, w.table);
+    bar = last_bar;
+    check(n_shop == 1 && bar && bar->pos[1] == 80.0f && n_builtin == 1, "garden edit track inside list bottom");
+
+    /* Avatar creation: pager on its own delegate slot, track inside, thin bar hidden. */
+    w = make_world(RB_QSB_CREATE);
+    w.table->pages = 6;
+    reset_counts();
+    n_pbuiltin = 0;
+    rb_qsb_hook_create(w.delegate, w.table);
+    bar = last_bar;
+    check(n_shop == 1 && bar && bar->pos[1] == 80.0f && last_count == 6 && bar->visible, "create track inside picker");
+    check(n_pbuiltin == 1 && last_pbuiltin == 0 && n_builtin == 0, "create thin bar hidden");
+
+    /* Circle Skin Shop: slot shared by every pager; acts only under the shop layer. */
+    w = make_world(RB_QSB_CIRCLESKIN);
+    w.table->pages = 4;
+    reset_counts();
+    rb_qsb_hook_circleskin(w.delegate, w.table);
+    check(n_shop == 1 && n_create == 0, "circle: pager under another layer ignored");
+    w.parent->vt = g_circle_vt;
+    rb_qsb_hook_circleskin(w.delegate, w.table);
+    bar = last_bar;
+    check(n_shop == 2 && n_create == 1 && bar && bar->pos[1] == 80.0f && last_count == 4, "circle shop grid gets bar");
+    w.table->parent = NULL;
+    rb_qsb_hook_circleskin(w.delegate, w.table);
+    check(n_shop == 3 && n_create == 1, "circle: orphan pager ignored");
+}
+
 static void test_not_ready(void) {
     /* Before configure, hooks never touch game objects. */
     check(!rb_qsb_hook_touch_began(NULL, NULL, NULL), "touch not ready");
@@ -499,6 +547,9 @@ int main(void) {
     stock.pager_set_page = s_ppage;
     stock.pager_page_count = s_pcount;
     stock.pager_vtable = g_vt;
+    stock.pager_show_builtin_bar = s_pbuiltin;
+    memcpy(g_circle_vt, g_vt, sizeof g_circle_vt);
+    stock.shop_parent_vt[RB_QSB_CIRCLESKIN] = g_circle_vt;
     stock.touch_began = s_touch;
     rb_qsb_configure(&k_layout, &stock);
     test_attach_and_sync();
@@ -507,6 +558,7 @@ int main(void) {
     test_touch_gate();
     test_new_shops();
     test_pager();
+    test_new_pagers();
     if (g_fails) {
         fprintf(stderr, "qol_scrollbar_test: %d failure(s)\n", g_fails);
         return 1;
