@@ -11,6 +11,8 @@
 
 **Verified:** gate, uncached race suite, both-ABI native build, disassembly of the patched real binaries, byte-identical test pairs. On AVD Raspberry (production, user's alt account): uncached shop A/B (61–64 s → under 1 s), one 100-gem purchase, names in check-out, Room Deco and the Interior Shop, 31 clean launches with the locks.
 
+**Distribution APK:** `%TEMP%\opencode\raspberry\dist-20261207\linereplay-708346a.apk`, built from the clean, pushed feature commit `708346a` with the deploy-notes command. Byte-identical pair, 66,863,146 B, SHA-256 `39f06545a9d125b5ac058d649ccebb726c2ae2ae84ae80c4e00ee857cadc11fc`, signer `80a0db2a…`, package `jp.naver.linereplay.android`. It differs from the AVD-tested `lookup3-a` only in the manifest, `resources.arsc` and signature files. This package itself was not run on a device. Answered in CONTRACT §4.
+
 **Open:**
 - iOS: build on the Mac (`build-ios-runtime.sh`, `test-ios-core.sh`, `ipa patch`), then check the shop on the iPhone.
 - ARMv7 runtime.
