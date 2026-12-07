@@ -753,8 +753,19 @@ func TestValidateMainWriteWindowsForFullPatch(t *testing.T) {
 		int(curlStaticLowSpeedRVA),
 		int(curlConnectTimeoutRVA),
 		int(curlDNSCacheTimeoutRVA),
+		int(curlIdlePollRVA),
+		int(itemLookupCallRVA),
+		int(itemLookupStubRVA),
 	}
 	for _, off := range approvedOffsets {
+		if off == int(curlIdlePollRVA) {
+			binary.LittleEndian.PutUint32(patched[off:], curlIdlePollPatchedWord)
+			continue
+		}
+		if off == int(itemLookupCallRVA) {
+			binary.LittleEndian.PutUint32(patched[off:], itemLookupCallPatchedWord)
+			continue
+		}
 		if off == 0x1438000 {
 			binary.LittleEndian.PutUint32(patched[off:], curlSNIGatePatchedWord)
 			continue

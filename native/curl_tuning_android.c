@@ -5,6 +5,7 @@
 
 #include <android/log.h>
 #include <dlfcn.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -24,6 +25,9 @@ int rb_patch_relro_slot(const struct rb_game_image *g, uintptr_t slot_va, void *
 #define CT_VA_CURL_EASY_SETOPT   0x283ac88u
 #define CT_VA_CURL_SLIST_APPEND  0x283b374u
 #define CT_VA_CURL_APPLY_HEADER  0x2a02becu
+#define CT_VA_CRYPTO_NUM_LOCKS   0x284c6b0u
+#define CT_VA_CRYPTO_GET_LOCKING 0x284cc80u
+#define CT_VA_CRYPTO_SET_LOCKING 0x284cca0u
 #define CT_OFF_REQ_URL           0x10u
 #define CT_OFF_CURL_EASY         0x10u
 #define CT_OFF_CURL_HEADERS      0x18u
@@ -38,6 +42,9 @@ int rb_patch_relro_slot(const struct rb_game_image *g, uintptr_t slot_va, void *
 #define CT_VA_CURL_EASY_SETOPT   (0x178f1d4u | 1u)
 #define CT_VA_CURL_SLIST_APPEND  (0x178f560u | 1u)
 #define CT_VA_CURL_APPLY_HEADER  (0x1926fc2u | 1u)
+#define CT_VA_CRYPTO_NUM_LOCKS   0x179cf84u /* libcrypto is ARM-mode: no Thumb bit */
+#define CT_VA_CRYPTO_GET_LOCKING 0x179d8a4u
+#define CT_VA_CRYPTO_SET_LOCKING 0x179d8e4u
 #define CT_OFF_REQ_URL           0x08u
 #define CT_OFF_CURL_EASY         0x08u
 #define CT_OFF_CURL_HEADERS      0x0cu
@@ -145,6 +152,51 @@ static int resolve_pinned(void *libgame, uintptr_t base, const char *sym_name, u
     return 1;
 }
 
+/*
+ * libgame's OpenSSL 1.0.2h is thread-safe only with a locking callback, and the
+ * stock game never sets one, although every ADIManager worker uses TLS.
+ * Must run before the engine starts those workers.
+ */
+#define CT_SSL_LOCKS_MAX 64
+#define CT_CRYPTO_LOCK   1
+
+typedef void (*crypto_locking_fn)(int mode, int type, const char *file, int line);
+
+static pthread_mutex_t g_ssl_lock[CT_SSL_LOCKS_MAX]; /* all-zero = PTHREAD_MUTEX_INITIALIZER on bionic */
+
+static void ssl_locking(int mode, int type, const char *file, int line) {
+    (void)file;
+    (void)line;
+    if (type < 0 || type >= CT_SSL_LOCKS_MAX) {
+        return;
+    }
+    if (mode & CT_CRYPTO_LOCK) {
+        pthread_mutex_lock(&g_ssl_lock[type]);
+    } else {
+        pthread_mutex_unlock(&g_ssl_lock[type]);
+    }
+}
+
+static void install_ssl_locks(void *libgame, uintptr_t base) {
+    void *num = NULL;
+    void *get = NULL;
+    void *set = NULL;
+    int n;
+    if (!resolve_pinned(libgame, base, "CRYPTO_num_locks", CT_VA_CRYPTO_NUM_LOCKS, &num) ||
+        !resolve_pinned(libgame, base, "CRYPTO_get_locking_callback", CT_VA_CRYPTO_GET_LOCKING, &get) ||
+        !resolve_pinned(libgame, base, "CRYPTO_set_locking_callback", CT_VA_CRYPTO_SET_LOCKING, &set)) {
+        __android_log_print(ANDROID_LOG_WARN, "raspberry", "ssl-locks dlsym mismatch");
+        return;
+    }
+    n = ((int (*)(void))num)();
+    if (n <= 0 || n > CT_SSL_LOCKS_MAX || ((crypto_locking_fn (*)(void))get)() != NULL) {
+        __android_log_print(ANDROID_LOG_WARN, "raspberry", "ssl-locks skipped n=%d", n);
+        return;
+    }
+    ((void (*)(crypto_locking_fn))set)(ssl_locking);
+    __android_log_print(ANDROID_LOG_INFO, "raspberry", "ssl-locks ok n=%d", n);
+}
+
 int rb_curl_tuning_install(const struct rb_game_image *g, const char *cdn_host) {
     void *libgame;
     uintptr_t base;
@@ -175,6 +227,7 @@ int rb_curl_tuning_install(const struct rb_game_image *g, const char *cdn_host) 
     if (!libgame) {
         return -1;
     }
+    install_ssl_locks(libgame, base);
     if (!resolve_pinned(libgame, base, CT_SYM_GET_BEGIN, CT_VA_EXPECT_GET_BEGIN, &sym_get) ||
         !resolve_pinned(libgame, base, CT_SYM_POST_BEGIN, CT_VA_EXPECT_POST_BEGIN, &sym_post) ||
         !resolve_pinned(libgame, base, CT_SYM_PUT_BEGIN, CT_VA_EXPECT_PUT_BEGIN, &sym_put) ||

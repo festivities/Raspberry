@@ -37,6 +37,16 @@ window 0x1ceee3c 20030034
 window 0x1ceef00 f35341a9f55b42a9fd7bc3a8
 edit 0x1ceef0c 97e8fe17 70f2fe17 no-cookie non-COPPA SetEndLoading tail to createGuestAccount (popup tag 13)
 
+# NaDispatcherInventory::ReqItemInfoWithType (0x1bc418c): item-name lookups leave the one-thread API queue.
+# BL SendCommand -> stub that appends "?i=<item code>" to the request URL, then tail-calls SendDownload.
+# The stub and the call belong together: SendDownload drops a request whose full URL is already in flight.
+window 0x1bc4324 8ee6ff97771200b9f80300aa4726f697e10318aa
+edit 0x1bc4338 c6143994 6b0d3994 ReqItemInfoWithType BL SendCommand to item-lookup stub 0x2a078e4
+window 0x1bc433c 1f031febe1079f1a3f00206ba9000054
+# Stub lives in ADI::Buffer::CodeTest (0x2a078e4), an unreferenced developer test.
+edit 0x2a078e4 fd7ba1a9013000b0fd030091f76303a9988c00f0b7830191f35301a9b3e30191e00317aa03b746f921c01091e20313aa fd7bbea9e00701a92040009101010010620080d2ac011594a18301913a011594e00741a9fd7bc2a8b20600143f693d00 item-lookup stub: URL += "?i=" + item code; B SendDownload
+window 0x2a07914 f55b02a9630040f9b5a30191f96b04a9
+
 # ADIGetRequest::_BeginCall (0x2a04018) static low-speed timeout: MOV W2, #2 -> #15.
 window 0x2a04088 e00314aa01008052a200805267050094e00314aa
 edit 0x2a0409c 42008052 e2018052 ADIGetRequest::_BeginCall static low-speed time 2s -> 15s
@@ -58,6 +68,11 @@ window 0x2a0573c 7fc2007960ca0079000480527f5600f9
 window 0x2a09008 0800679ec20e00f9c21200f9
 edit 0x2a09014 02018052 02048052 ADIManager::ADIManager parallel download concurrency 8 -> 32
 window 0x2a09018 df0a00b9df0a00f9df1600f9a2da00b9
+
+# ADIManager::WorkerSendToDownload (0x2a09eac) idle poll: Sleep(1 ms) -> Sleep(10 ms); runs only when the queue is empty.
+window 0x2a09fa0 e00315aa72b8fd97
+edit 0x2a09fa8 200080d2 400180d2 ADIManager::WorkerSendToDownload idle poll 1ms -> 10ms
+window 0x2a09fac c2e1fd97409f47f9
 
 window 0x2f9801c 00f8f8
 edit 0x2f9801f 00 f8 state-4 jump-table byte

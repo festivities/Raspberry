@@ -105,6 +105,7 @@ func TestCurlTuningDecodes(t *testing.T) {
 		{"static low-speed", curlStaticLowSpeedOrigWord, curlStaticLowSpeedPatchedWord, 2, 2, 15},
 		{"connect timeout", curlConnectTimeoutOrigWord, curlConnectTimeoutPatchedWord, 1, 5, 15},
 		{"DNS cache timeout", curlDNSCacheTimeoutOrigWord, curlDNSCacheTimeoutPatchedWord, 1, 5, 240},
+		{"idle poll", curlIdlePollOrigWord, curlIdlePollPatchedWord, 0, 1, 10},
 	}
 	for _, tc := range cases {
 		rd, imm, ok := decodeMovz32(tc.orig)

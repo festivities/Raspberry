@@ -922,6 +922,9 @@ func validateMainWriteWindows(original, patched []byte) error {
 		{int(curlStaticLowSpeedRVA), int(curlStaticLowSpeedRVA + 4)},
 		{int(curlConnectTimeoutRVA), int(curlConnectTimeoutRVA + 4)},
 		{int(curlDNSCacheTimeoutRVA), int(curlDNSCacheTimeoutRVA + 4)},
+		{int(curlIdlePollRVA), int(curlIdlePollRVA + 4)},
+		{int(itemLookupCallRVA), int(itemLookupCallRVA + 4)},
+		{int(itemLookupStubRVA), int(itemLookupStubRVA) + len(itemLookupStubWords)*4},
 	}
 	for _, changed := range ranges {
 		found := false

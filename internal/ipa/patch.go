@@ -1038,6 +1038,7 @@ func emitAllPatches(prepared []byte) ([]byte, error) {
 	binary.LittleEndian.PutUint32(out[curlSNIGateRVA:], curlSNIGatePatchedWord)
 	binary.LittleEndian.PutUint32(out[mapTimeoutRVA:], mapTimeoutPatchedWord)
 	emitCurlTuningPatches(out)
+	writeWords(out[itemLookupStubRVA:], itemLookupStubWords)
 
 	if err := verifyPatchOnlyDelta(prepared, out); err != nil {
 		return nil, err
@@ -1153,6 +1154,9 @@ func verifyDecodedInstructions(before, after []byte) error {
 		return err
 	}
 	if err := verifyCurlTuningPatches(before, after); err != nil {
+		return err
+	}
+	if err := verifyItemLookupStub(after); err != nil {
 		return err
 	}
 	return nil
@@ -1784,6 +1788,7 @@ func reservedRanges() ([]byteRange, error) {
 		byteRange{checkSessionExportRVA, checkSessionExportRVA + uint64(len(ExportCheckSessionError)) + 1, "checkSession-error export"},
 		byteRange{guestGenerateResolverRVA, guestGenerateResolverRVA + guestGenerateResolverWordCount*4, "guest-generate-error resolver"},
 		byteRange{guestGenerateExportRVA, guestGenerateExportRVA + uint64(len(ExportGuestGenerateError)) + 1, "guest-generate-error export"},
+		byteRange{itemLookupStubRVA, itemLookupStubRVA + uint64(len(itemLookupStubWords))*4, "item-lookup stub"},
 	)
 	return ranges, nil
 }

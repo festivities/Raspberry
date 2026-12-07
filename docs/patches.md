@@ -200,6 +200,43 @@ Fulfills Cherry CONTRACT §10 (2026-12-04 & 2026-12-05) on Android (`arm64-v8a` 
   - Runtime non-fatal vtable hooks (`native/curl_tuning_android.c` RELRO hooks on both ABIs; `ios/RBCurlTuning.{h,c}` `__DATA,__const` hooks on iOS) intercept `ADIGetRequest::_BeginCall` (applies `CURLOPT_URL` rewrite after stock `_BeginCall` succeeds, leaving `ADIRequest::m_strURL` intact for `ADIManager` deduplication) and `ADIPostRequest::_BeginCall` / `ADIPutRequest::_BeginCall` (appends `"Expect:"` via `curl_slist_append` + `CurlWrapper::ApplyHeader` because `CurlWrapper::InitHeaderList` omits `": "` on empty values; `CurlWrapper::ClearHeaderList` frees it cleanly). Never logs the operator's CDN hostname (`cdn=0|1` only).
 - **Verify:** `native/curl_tuning_test.c`, `native/endpoint_test.c`, `internal/descriptor/descriptor_test.go`, `cmd/raspberry/{patch,ipa}_test.go`, `android/host-test` (`CoreTest`), `internal/patch/guest_autoentry_table_test.go::TestCurlTuningAndConcurrencyDecoded`, `internal/ipa/curl_tuning_test.go` (synthetic + real locked iOS executable), both-ABI NDK builds + `llvm-objdump` disassembly of patched ARM64/ARMv7 sites, arm64 clang `-Wall -Wextra -Werror -fsyntax-only` check of `ios/RBCurlTuning.c`, `scripts/gate.ps1`, and uncached `go test -race -count=1 ./...` all pass. Device/macOS runtime verification remains pending.
 
+## Item-name lookups outside the one-thread API queue (2026-12-07)
+
+- **Problem (Cherry CONTRACT §10, 2026-12-07 ~19:00):** the client posts one `POST /v4/items/{dress,room}/some` per item it draws, through `ADIManager::SendCommand`. That pool (`ADICMDThread`) has one thread, so after a fast scroll a purchase, save or tab switch waits for every queued lookup, one round trip each.
+- **Change:** in `NaDispatcherInventory::ReqItemInfoWithType`, the only sender of these lookups, `BL SendCommand` becomes a call to a small stub. The stub appends `?i=<item code>` to the request's URL and tail-calls `ADIManager::SendDownload` (the 32-thread download pool). Method, body, headers and reply handling are unchanged. `ADICMDThread` stays at 1 and every other command keeps its order.
+- **Why one stub:** `SendDownload` refuses a request whose full URL is in flight or waiting in the event queue, and all stock lookups share two URLs. Without the suffix nearly all would be dropped and names would stay empty. With it, only a duplicate lookup of the same item is dropped; the running one answers every waiter, and the caller already frees a refused request. The two parts cannot be applied separately.
+- **`<item code>`** is the string the request body already carries (`SbItemTable::GetStrIdx`: letters and digits), read from the caller's frame, so no number formatting is needed.
+
+| | Android arm64 | Android ARMv7 | iOS arm64 (RVA) |
+| --- | --- | --- | --- |
+| `ReqItemInfoWithType` | `0x1bc418c` | `0x12007bc` | `0xecb50c` |
+| Patched call | `0x1bc4338` | `0x12008bc` | `0xecb674` |
+| Stub | `0x2a078e4` (48 B) | `0x1929158` (36 B) | `0x3b80` (56 B) |
+| Item code string | `x29+0x60` | `r9` | `x29-0x38` (libc++ short or long) |
+| Request URL | `+0x10` | `+0x08` | `+0x10` |
+| `SendCommand` | `0x2a09650` | `0x19296a0` | `0x17aa618` |
+| `SendDownload` | `0x2a093d4` | `0x192a7f4` | `0x17aa37c` |
+
+- **Stub location:** Android uses the start of `ADI::Buffer::CodeTest()`, a leftover developer test with no branch, relocation or pointer to it in either library (only its `.dynsym` entry). iOS uses the zero-filled executable header slack that holds the other resolvers.
+- **CDN:** the lookups are `POST`s to the API host, so the `--cdn-host` rewriter (static `GET`s only) never touches them.
+- **Files:** `patches/libgame-{arm64,armv7}.tbl`, `internal/ipa/item_lookup.go`.
+- **Risk:** the stub has no unwind data of its own, so an out-of-memory exception inside its two string appends ends the app instead of being caught.
+- **Verify:** `TestItemLookupStubDecoded`, `TestItemLookupBranches`, the real-baseline patch tests, and `llvm-objdump` of the patched libraries. Device A/B on AVD Raspberry (2026-12-07, Android arm64, item art wiped and app restarted before each run, about 1,700 files downloaded per run): scroll Accessories for 30 s, then tap Shoes at once. The grid filled after 63.8 s and 61.3 s on the previous build, and after 0.8, 0.7 and 0.6 s with this patch. A purchase right after scrolling finished in about 1.5 s. Item names appeared in check-out, Room Deco and the Interior Shop. ARMv7 and iOS are not device-tested.
+
+## Idle download workers poll every 10 ms (2026-12-07)
+
+- **Problem:** an idle `ADIManager::WorkerSendToDownload` thread wakes every 1 ms to check its queue. With 32 workers instead of the stock 8 this costs CPU and battery even when nothing is downloading.
+- **Change:** `Sleep(1)` → `Sleep(10)` on the empty-queue path only: Android arm64 `0x2a09fa8`, ARMv7 `0x192a60a`, iOS RVA `0x17a9fe4`. A worker that finds work still takes the next item at once. The one-thread API worker is unchanged.
+- **Measured on AVD Raspberry (idle in the Garden, 33 network threads):** about 58 % → 17 % of one core and 19,300 → 4,150 wakeups a second. Scaled from the first figure, the stock 9 threads would use about 16 %. The shop test above still filled in 0.64 s and 0.66 s. Emulator figures overstate a phone's absolute cost.
+
+## OpenSSL thread locks on Android (2026-12-07)
+
+- **Problem:** `libgame.so` contains OpenSSL 1.0.2h, which is thread-safe only when the app sets a locking callback. The stock game never sets one ([S]: `CRYPTO_set_locking_callback` has no caller; `CRYPTO_lock` returns at once when it is unset), yet every `ADIManager` worker uses TLS. The stock client has 8 download workers; Raspberry raised that to 32 on 2026-12-05.
+- **Evidence [V]:** a harness that loads the stock arm64 `libgame.so` and uses its OpenSSL from several threads crashed in 10 of 10 runs without locks (8 and 32 threads) and in 0 of 5 with them (32 threads).
+- **Change:** `native/curl_tuning_android.c` sets a callback backed by `pthread` mutexes before the engine starts its workers, on both ABIs. It is skipped, with a log line, when a symbol is not at its pinned address or a callback is already set. Log: `ssl-locks ok n=41`.
+- **Related crash:** builds without the locks crashed at launch twice on AVD Raspberry (SIGSEGV at a page boundary on a worker thread), once on the previous build and once with only the lookup patch. No usable dump exists, so the link to this defect is likely but not proven. With the locks, 31 launches had no crash.
+- **iOS:** not needed; its libcurl uses SecureTransport.
+
 ## iOS session-reset compatibility (2026-11-21)
 
 The hash-locked `ipa patch` command now packages the iOS runtime; the loader-only probes below are historical. `internal/ipa/patch.go` owns guarded native edits and RX-slack resolvers for the eligible scene-ready guest entry, legacy login visibility, successful Logout and both Delete Avatar success paths, `checkSession` failure, and guest-generation refusal. Required runtime exports are checked before packaging; retained archive entries remain unchanged.

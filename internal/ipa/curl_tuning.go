@@ -18,6 +18,8 @@ import (
 //     2 s to 15 s.
 //  4. ADIRequest::_BeginCall (0x179d074): raise CURLOPT_CONNECTTIMEOUT from
 //     5 s to 15 s and CURLOPT_DNS_CACHE_TIMEOUT from 5 s to 240 s.
+//  5. ADIManager::WorkerSendToDownload (0x17a9f64): an idle download worker
+//     polls its queue every 10 ms instead of every 1 ms.
 const (
 	curlDownloadPoolRVA         = uint64(0x17a98c4)
 	curlDownloadPoolOrigWord    = uint32(0x52800108) // mov w8, #8
@@ -38,6 +40,10 @@ const (
 	curlDNSCacheTimeoutRVA         = uint64(0x179d0c0)
 	curlDNSCacheTimeoutOrigWord    = uint32(0x528000a1) // mov w1, #5
 	curlDNSCacheTimeoutPatchedWord = uint32(0x52801e01) // mov w1, #240
+
+	curlIdlePollRVA         = uint64(0x17a9fe4)
+	curlIdlePollOrigWord    = uint32(0x52800020) // mov w0, #1
+	curlIdlePollPatchedWord = uint32(0x52800140) // mov w0, #10
 )
 
 type curlTuningEdit struct {
@@ -128,6 +134,23 @@ var curlTuningWindows = []curlTuningWindow{
 			},
 		},
 	},
+	{
+		name:  "ADIManager download worker idle poll",
+		start: 0x17a9fd0,
+		words: []uint32{
+			0xb40000a0, 0x940001e4, 0xaa1503e0, 0x940002b4,
+			0xb5ffffa0, curlIdlePollOrigWord, 0x940794a4, 0x17fffff1,
+		},
+		edits: []curlTuningEdit{
+			{
+				name:    "ADIManager download worker idle poll",
+				rva:     curlIdlePollRVA,
+				orig:    curlIdlePollOrigWord,
+				patched: curlIdlePollPatchedWord,
+			},
+		},
+	},
+	itemLookupWindow,
 }
 
 func (w curlTuningWindow) end() uint64 {

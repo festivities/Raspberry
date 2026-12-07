@@ -1,6 +1,27 @@
 # Raspberry — Plan (PLAN.md)
 
-## HANDOFF INITIATED — 2026-12-05 late (CDN `/notice/` exclusion, `--application-id`/`--bundle-id`, shop page bar in Minipet/Remodeling/Model House/Dye base-item shops, plus Room Edit, Garden Edit, avatar-creation picker, Circle Skin Shop; distribution notes) [S + V host/package + V AVD coexistence/sign-in/shops; iOS Mac build pending]
+## Current checkpoint — 2026-12-07 (item-name lookups off the API queue, OpenSSL thread locks, idle worker poll) [S + V host/package + V AVD arm64; ARMv7 and iOS not device-tested]
+
+**Resume here.** Intake was `7048188` plus the uncommitted 2026-12-06 acceptance block below. Evidence and addresses are in [docs/patches.md](../docs/patches.md), sections dated 2026-12-07.
+
+1. **Cherry CONTRACT §10 2026-12-07 ~19:00 (lookups):** done on arm64, ARMv7 and iOS with one stub per binary that adds `?i=<item code>` and calls `SendDownload`.
+2. **Cherry CONTRACT §10 2026-12-07 ~19:20 (Bell gift rows):** skipped. It is optional, and Cherry stops sending those rows.
+3. **OpenSSL locks (found while testing):** stock OpenSSL 1.0.2h runs without a locking callback. Every earlier Android build has this defect, and the 8 → 32 change of 2026-12-05 raised the exposure. Fixed on both Android ABIs.
+4. **Idle poll 1 → 10 ms (user-approved):** all three binaries.
+
+**Verified:** gate, uncached race suite, both-ABI native build, disassembly of the patched real binaries, byte-identical test pairs. On AVD Raspberry (production, user's alt account): uncached shop A/B (61–64 s → under 1 s), one 100-gem purchase, names in check-out, Room Deco and the Interior Shop, 31 clean launches with the locks.
+
+**Open:**
+- iOS: build on the Mac (`build-ios-runtime.sh`, `test-ios-core.sh`, `ipa patch`), then check the shop on the iPhone.
+- ARMv7 runtime.
+- Closet recycling with a large inventory. The client sends 100 items, waits for the reply and repeats (`CNaClosetDelLayer::ReqDeleteAndRecyclingSelectItems` `0x2042fb0`; the room and garden screens are alike) through the API queue. The lookup fix removes the wait in front of it. Cherry rejects more than 100 items (`maxShopBatch`), so a larger batch needs Cherry first. Decision: leave it at 100.
+- Ask Cherry to watch game-server connections: 10–15 per scrolling client instead of 6.
+
+**Lessons:** wipe `files/item/{dress,custom}` and restart before timing a shop; the first comparison was invalid because the art was cached. A "Network Error" popup during the tests was a home internet outage, confirmed in the server log.
+
+Private scratch (never stage): `%TEMP%\opencode\raspberry\lookup-20261207\` (A/B scripts, frames, logs) and `qol2-20261205\lookup{,2,3}-{a,b}`.
+
+## Prior handoff — 2026-12-05 late (CDN `/notice/` exclusion, `--application-id`/`--bundle-id`, shop page bar in Minipet/Remodeling/Model House/Dye base-item shops, plus Room Edit, Garden Edit, avatar-creation picker, Circle Skin Shop; distribution notes) [S + V host/package + V AVD coexistence/sign-in/shops; iOS Mac build pending]
 
 **Resume here.** Read `.agents/{AGENTS,PLAN,CONTRACT}.md`, [docs/patches.md](../docs/patches.md) (sections "Direct static-CDN host…" and "Optional application / bundle ID"), [docs/qol.md](../docs/qol.md), [docs/usage.md](../docs/usage.md), and Cherry's `D:\Dev\projects\Cherry\.agents\CONTRACT.md` §10 (read-only). Verify `git log -1`, `git status --short --branch` and `git ls-remote origin refs/heads/main`, then append **HANDOFF ACCEPTED**. Work was based on `007f13a`; the feature commit is `f30861a` (pushed with this handoff commit). No subagent, background task, capture or IDA lease is active (both IDA job copies were closed and deleted; Cherry's pristine `libgame.so.i64` verified untouched: 896,663,562 B, mtime 2026-10-21T20:05:30Z). Cherry repo/services/data and both `.opencode\line-play-artifacts` archives remain read-only.
 
@@ -35,6 +56,13 @@ The user saw the bar in the Remodeling Shop (user report, device not stated) and
   - The user's changelog draft `E:\Downloads\delete.md`, written by the tester at the user's request, was corrected to this ID and checksum.
   - No IPA was built (needs the Mac).
 - **Not verified:** Circle Skin Shop on a device (user: they will check; needs Circle membership), iOS for everything since 2026-12-05 (Mac).
+
+### HANDOFF ACCEPTED — 2026-12-06 (Galaxy A15 installer report)
+
+- Read all four `.agents/` files and Cherry's CONTRACT §10 read-only. Intake `main` and remote tip matched `7048188`, clean. Main agent only.
+- **Reported:** one Galaxy A15 shows “There's a problem with the app file” when installing the distribution APK. OS/One UI version, download source, phone-copy hash, and installer status are unknown. This is an installation report, not a recurrence of the older Samsung app-launch failure.
+- **Verified on host:** the supplied `linereplay-dc3ab55.apk` matches the distribution size and SHA-256 above. `apksigner` verifies v1/v2/v3, `zipalign -c -P 16 4` passes, and all 5,183 ZIP entries read to EOF with CRC checks. `aapt2` parses the standalone APK: minSdk 23, targetSdk 33, `arm64-v8a` and `armeabi-v7a`, matching manifest/resource package IDs, and 10 unique retargeted authorities. Compared with the AVD-tested `qol3-a`, only the manifest, resource table and three signature entries differ. Manifest/application-ID and resource-package tests pass. No packaging defect identified; no rebuild or device install performed.
+- **Next:** verify the affected download's SHA-256 and open it from local Downloads. If the verified file still fails, collect the full dialog, Android/One UI versions and the package install error from the A15. Preserve installed apps and data. No Cherry change.
 
 ### Private scratch (never stage)
 `%TEMP%\opencode\raspberry\qol2-20261205\` (build script, `raspberry.exe`, `appid-{a,b}`, `plist\` copies of shop UI plists + `pd.exe` dumper, `device\` screenshots/logs which may hold auth material), `%TEMP%\opencode\raspberry\appid-20261205\` (worker's APK-derived classes3/arsc/manifest copies; delete when no longer needed).

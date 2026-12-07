@@ -12,7 +12,7 @@ import (
 
 func TestGuestAutoEntryTables(t *testing.T) {
 	arm64 := mustLoad(t, "patches/libgame-arm64.tbl")
-	if len(arm64.Edits) != 16 || len(arm64.Windows) != 23 {
+	if len(arm64.Edits) != 19 || len(arm64.Windows) != 28 {
 		t.Fatalf("arm64 edits/windows = %d/%d", len(arm64.Edits), len(arm64.Windows))
 	}
 	assertTableEdit(t, arm64, 0x1ceef0c, "97e8fe17", "70f2fe17", "createGuestAccount")
@@ -25,7 +25,7 @@ func TestGuestAutoEntryTables(t *testing.T) {
 	assertTableWindow(t, arm64, 0x18d7818, "0029201e1020211e60ba00bd8c010054")
 
 	armv7 := mustLoad(t, "patches/libgame-armv7.tbl")
-	if len(armv7.Edits) != 15 || len(armv7.Windows) != 21 {
+	if len(armv7.Edits) != 18 || len(armv7.Windows) != 26 {
 		t.Fatalf("armv7 edits/windows = %d/%d", len(armv7.Edits), len(armv7.Windows))
 	}
 	assertTableEdit(t, armv7, 0x127a930, "e9f792bc", "eaf74cbe", "createGuestAccount")
@@ -146,6 +146,7 @@ func TestCurlTuningAndConcurrencyDecoded(t *testing.T) {
 		{"dns cache ttl", 0x2a05134, true, 1, 5, 240},
 		{"default low-speed", 0x2a05738, false, 0, 5, 15},
 		{"download concurrency", 0x2a09014, false, 2, 8, 32},
+		{"idle poll", 0x2a09fa8, true, 0, 1, 10},
 	} {
 		ed := findTableEdit(t, arm64, tc.off)
 		is64, rd, imm, ok := decodeARM64MovZ(ed.Expected)
@@ -182,6 +183,7 @@ func TestCurlTuningAndConcurrencyDecoded(t *testing.T) {
 		{"dns cache ttl", 0x192802c, 1, 5, 240},
 		{"default low-speed", 0x1928314, 2, 5, 15},
 		{"download concurrency", 0x1929ea4, 3, 8, 32},
+		{"idle poll", 0x192a60a, 0, 1, 10},
 	} {
 		ed := findTableEdit(t, armv7, tc.off)
 		rd, imm, ok := decodeThumbMovS(ed.Expected)
@@ -193,6 +195,45 @@ func TestCurlTuningAndConcurrencyDecoded(t *testing.T) {
 			t.Fatalf("armv7 %s patched MOVS = (ok=%v r%d #%d)", tc.name, ok, rd, imm)
 		}
 	}
+}
+
+func TestItemLookupStubDecoded(t *testing.T) {
+	lit := []byte("?i=\x00")
+
+	arm64 := mustLoad(t, "patches/libgame-arm64.tbl")
+	call := findTableEdit(t, arm64, 0x1bc4338)
+	assertARM64Branch(t, call.Expected, 0x1bc4338, 0x2a09650, true)    // SendCommand
+	assertARM64Branch(t, call.Replacement, 0x1bc4338, 0x2a078e4, true) // stub
+	stub := findTableEdit(t, arm64, 0x2a078e4).Replacement
+	assertARM64Branch(t, stub[0x14:0x18], 0x2a078f8, 0x2f47fa8, true)  // string::append(const char *, size_t)
+	assertARM64Branch(t, stub[0x1c:0x20], 0x2a07900, 0x2f47de8, true)  // string::append(const string &)
+	assertARM64Branch(t, stub[0x28:0x2c], 0x2a0790c, 0x2a093d4, false) // SendDownload
+	if !bytes.Equal(stub[0x2c:], lit) {
+		t.Fatalf("arm64 literal = %q", stub[0x2c:])
+	}
+
+	armv7 := mustLoad(t, "patches/libgame-armv7.tbl")
+	call = findTableEdit(t, armv7, 0x12008bc)
+	assertThumbBL(t, call.Expected, 0x12008bc, 0x19296a0)
+	assertThumbBL(t, call.Replacement, 0x12008bc, 0x1929158)
+	stub = findTableEdit(t, armv7, 0x1929158).Replacement
+	assertThumbBL(t, stub[0x0a:0x0e], 0x1929162, 0x1c810a8) // string::append(const char *)
+	assertThumbBL(t, stub[0x12:0x16], 0x192916a, 0x1c80ecc) // string::append(const string &)
+	assertThumbBWide(t, stub[0x1a:0x1e], 0x1929172, 0x192a7f4)
+	if !bytes.Equal(stub[0x20:], lit) {
+		t.Fatalf("armv7 literal = %q", stub[0x20:])
+	}
+}
+
+// assertThumbBL checks a Thumb BL, which differs from B.W only in bit 14 of the second halfword.
+func assertThumbBL(t *testing.T, instruction []byte, pc, wantTarget uint32) {
+	t.Helper()
+	if len(instruction) != 4 || instruction[3]&0xd0 != 0xd0 {
+		t.Fatalf("not a Thumb BL: %x", instruction)
+	}
+	b := bytes.Clone(instruction)
+	b[3] &^= 0x40
+	assertThumbBWide(t, b, pc, wantTarget)
 }
 
 func TestGuestAutoEntryBranchTargets(t *testing.T) {
