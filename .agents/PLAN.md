@@ -1,8 +1,15 @@
 # Raspberry — Plan (PLAN.md)
 
-## Current checkpoint — 2026-12-07 (item-name lookups off the API queue, OpenSSL thread locks, idle worker poll) [S + V host/package + V AVD arm64; ARMv7 and iOS not device-tested]
+## HANDOFF INITIATED — 2026-12-07 (item-name lookups off the API queue, OpenSSL thread locks, idle worker poll) [S + V host/package + V AVD arm64; ARMv7 and iOS not device-tested]
 
-**Resume here.** Intake was `7048188` plus the uncommitted 2026-12-06 acceptance block below. Evidence and addresses are in [docs/patches.md](../docs/patches.md), sections dated 2026-12-07.
+**Resume here.** Read `.agents/{AGENTS,PLAN,CONTRACT}.md`, the 2026-12-07 sections of [docs/patches.md](../docs/patches.md) (evidence and addresses), and the newest entries of Cherry's `D:\Dev\projects\Cherry\.agents\CONTRACT.md` §10 (read-only). Check `git log`, `git status` and `origin/main`, then append **HANDOFF ACCEPTED**. Delivered: feature `708346a`, docs `9756af7`, plus this handoff commit. No subagent, device task, capture or IDA lease is active. The IDA job copies are deleted, and Cherry's pristine `libgame.so.i64` is untouched (896,663,562 B).
+
+**Next steps, in order:**
+1. **iOS on the Mac:** pull, run `scripts/build-ios-runtime.sh` and `scripts/test-ios-core.sh`, then `ipa patch` with the deploy-notes command. On the iPhone, scroll Accessories fast for 30 s, tap Shoes, buy something cheap, and check item names. The lookup stub and the idle-poll edit have never run on iOS. Name the file after the commit it is built from, then fill in the IPA checksum in the user's changelog.
+2. **Android:** the release APK has not been installed on any device. The user was asked to try it on one phone before publishing.
+3. **After release:** read Cherry's reply about 429s and connection counts, and any reports about crashes or slow recycling.
+
+### What was done
 
 1. **Cherry CONTRACT §10 2026-12-07 ~19:00 (lookups):** done on arm64, ARMv7 and iOS with one stub per binary that adds `?i=<item code>` and calls `SendDownload`.
 2. **Cherry CONTRACT §10 2026-12-07 ~19:20 (Bell gift rows):** skipped. It is optional, and Cherry stops sending those rows.
@@ -14,12 +21,17 @@
 **Distribution APK:** `%TEMP%\opencode\raspberry\dist-20261207\linereplay-708346a.apk`, built from the clean, pushed feature commit `708346a` with the deploy-notes command. Byte-identical pair, 66,863,146 B, SHA-256 `39f06545a9d125b5ac058d649ccebb726c2ae2ae84ae80c4e00ee857cadc11fc`, signer `80a0db2a…`, package `jp.naver.linereplay.android`. It differs from the AVD-tested `lookup3-a` only in the manifest, `resources.arsc` and signature files. This package itself was not run on a device. Answered in CONTRACT §4.
 
 **Open:**
-- iOS: build on the Mac (`build-ios-runtime.sh`, `test-ios-core.sh`, `ipa patch`), then check the shop on the iPhone.
+- iOS build and device check (step 1 above).
 - ARMv7 runtime.
 - Closet recycling with a large inventory. The client sends 100 items, waits for the reply and repeats (`CNaClosetDelLayer::ReqDeleteAndRecyclingSelectItems` `0x2042fb0`; the room and garden screens are alike) through the API queue. The lookup fix removes the wait in front of it. Cherry rejects more than 100 items (`maxShopBatch`), so a larger batch needs Cherry first. Decision: leave it at 100.
-- Ask Cherry to watch game-server connections: 10–15 per scrolling client instead of 6.
+- Cherry was asked to watch game-server connections: 10–15 per scrolling client instead of 6.
+- What caused the two launch crashes is likely, not proven, to be the missing OpenSSL locks (no usable dump).
 
 **Lessons:** wipe `files/item/{dress,custom}` and restart before timing a shop; the first comparison was invalid because the art was cached. A "Network Error" popup during the tests was a home internet outage, confirmed in the server log.
+
+**State left:** AVD Raspberry (`emulator-5559`) was left running in the Garden with the test build `lookup3-a` (`dev.raspberry.lineplay`, user's alt account, 5,050 gems). Nothing depends on it. The user allowed read-only commands on the production server for that session only; ask again before using it.
+
+**Correction to the 2026-12-05 notes below:** the iOS items they call pending are done. The 2026-12-06 IPA (SHA-256 `dce77211…3747`) was released and user-tested on an iPhone 15 Pro Max (iOS 27.0).
 
 Private scratch (never stage): `%TEMP%\opencode\raspberry\lookup-20261207\` (A/B scripts, frames, logs) and `qol2-20261205\lookup{,2,3}-{a,b}`.
 
